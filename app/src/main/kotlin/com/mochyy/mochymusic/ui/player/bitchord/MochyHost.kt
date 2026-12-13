@@ -42,7 +42,9 @@ internal class PhoneSettings : PlayerSettingsSource {
     override val prioritizeSpotifyCanvas = MutableStateFlow<Boolean>(false)
     override val reduceAnimation = MutableStateFlow<Boolean>(!android.animation.ValueAnimator.areAnimatorsEnabled())
     override val reduceDynamicBlur = MutableStateFlow<Boolean>(true)
-    override val disableBlendEffects = MutableStateFlow<Boolean>(false)
+    // Use BitChord’s single-pass control colors so animated glyphs do not require
+    // duplicate color-dodge and additive layers. Leave motion enabled.
+    override val disableBlendEffects = MutableStateFlow<Boolean>(true)
     override val showNerdStats = MutableStateFlow<Boolean>(false)
     override val showBestPart = MutableStateFlow<Boolean>(false)
     override val showListenTogetherButton = MutableStateFlow<Boolean>(false)

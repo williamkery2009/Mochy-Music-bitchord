@@ -147,8 +147,9 @@ class BitChordPhoneTest {
             }
             press("Pause")
             awaitMain("pause intent") { !connection.uiState.transportState.value.isPlaying }
-            screenshot("paused")
             awaitMain("end of Mochy pause fade") { !connection.player.playWhenReady }
+            Thread.sleep(500)
+            screenshot("paused")
             instrumentation.runOnMainSync { connection.player.seekTo(2500L) }
             awaitMain("seek while paused") { connection.player.currentPosition in 2400L..2600L }
             press("Play")
