@@ -524,7 +524,7 @@ private fun PlayerSheet(
             onOtherMenu = {
                 // the styles that perform the lyrics get the lyrics tools too: provider, translation
                 menuFromLyrics = currentPlayerStyleForStudio == PlayerStyle.POSTER ||
-                    currentPlayerStyleForStudio == PlayerStyle.LYRICS
+                    currentPlayerStyleForStudio == PlayerStyle.LYRICS || currentPlayerStyleForStudio == PlayerStyle.BITCHORD
                 showActionMenu = true
             },
             onEditPlayer = openStudio,
@@ -645,16 +645,6 @@ private fun PlayerSheet(
     val seekBarTop = remember { floatArrayOf(Float.NaN) }
 
     var lyricsImmersive by remember { mutableStateOf(false) }
-    var lyricTouchTick by remember { mutableStateOf(0L) }
-    LaunchedEffect(showLyrics, lyricTouchTick, studioEngaged) {
-        if (!showLyrics || studioEngaged) {
-            lyricsImmersive = false
-        } else {
-            lyricsImmersive = false
-            kotlinx.coroutines.delay(5000L)
-            lyricsImmersive = true
-        }
-    }
     // the queue hides the controls the same way when scrolled, each page with its own flag so one never hides the other's controls
     var queueImmersive by remember { mutableStateOf(false) }
     // kept as State so toggling lyrics/queue immersion doesn't recompose the entire player every frame
@@ -974,7 +964,7 @@ private fun PlayerSheet(
             collapsedSwipe = miniSwipe,
             // the full video mode closes, opens its pane and scrolls by itself; the sheet read its swipes upright and fought its lists for them
             dragsWhenOpen = { currentPlayerStyle != PlayerStyle.VIDEO },
-            onTouchActivity = { handleState.onTouchActivity(it); if (showLyrics) lyricTouchTick++ },
+            onTouchActivity = handleState::onTouchActivity,
             pureBlack = pureBlack,
             sharedContent = {
                 MorphingCover(
@@ -1049,7 +1039,7 @@ private fun PlayerSheet(
                         }
                         // the full video mode is turned sideways with its own pull to close, so a sideways swipe on it mustn't close the player and the bedside closes itself
                         .pointerInput(styleOpen, playerStyle) {
-                            if (!styleOpen || playerStyle == PlayerStyle.VIDEO || playerStyle.isBedside) return@pointerInput
+                            if (!styleOpen || playerStyle == PlayerStyle.VIDEO || playerStyle == PlayerStyle.BITCHORD || playerStyle.isBedside) return@pointerInput
                             val closePx = 8.dp.toPx()
                             var pulled = 0f
                             var closing = false
@@ -1126,7 +1116,7 @@ private fun PlayerSheet(
                 )
                 com.mochyy.mochymusic.ui.player.styles.ModuleSheetHost(styleActions, playerOpen = styleInteractive)
                 // the ipod, the full video mode and the bedside each have their own close, a bar over them would just be in the way; a module player can take it away too
-                if (!onTv && playerStyle != PlayerStyle.IPOD && playerStyle != PlayerStyle.VIDEO && !playerStyle.isBedside &&
+                if (!onTv && playerStyle != PlayerStyle.BITCHORD && playerStyle != PlayerStyle.IPOD && playerStyle != PlayerStyle.VIDEO && !playerStyle.isBedside &&
                     !com.mochyy.mochymusic.ui.player.styles.moduleHidesHandle(playerStyle)
                 ) PlayerHandle(
                     state = handleState,
