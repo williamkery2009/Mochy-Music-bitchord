@@ -78,6 +78,7 @@ internal class MochyHost(private val app: Context) : PlayerHost, com.music.bitch
         return remember(songs) { songs.mapTo(mutableSetOf()) { it.id } }
     }
     override val settings = PhoneSettings()
+    @Composable override fun rememberPlayerFrost(): PlayerFrost? = rememberPhoneFrost()
     var actions: StyleActions? = null
     var translations = emptyList<LyricLine>()
     var readings = emptyList<LyricLine>()

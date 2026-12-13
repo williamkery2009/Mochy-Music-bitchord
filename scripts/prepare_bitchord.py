@@ -53,3 +53,37 @@ theme_file = android / 'kotlin/com/music/bitchord/ui/theme/PhoneTheme.kt'
 theme_file.parent.mkdir(parents=True,exist_ok=True)
 theme_file.write_text(theme)
 shutil.copytree(phone / 'res/font', android / 'res/font', dirs_exist_ok=True)
+# BitChord's phone-specific menu capture and blur are in app/, outside sharedUi.
+components = phone / 'java/com/music/bitchord/ui/components'
+android_ui = android / 'kotlin/com/music/bitchord/ui'
+shutil.copytree(components / 'backdrop', android_ui / 'components/backdrop', dirs_exist_ok=True)
+menu = (components / 'IosMenu.kt').read_text()
+frost = menu[menu.index('fun Modifier.menuBackdropFrost('):menu.index('private const val STILL_WAIT_MS')]
+frost = frost[:frost.index('private const val MENU_BACKDROP_SCALE = 0.25f') + len('private const val MENU_BACKDROP_SCALE = 0.25f')]
+bindings = (components.parent / 'player/AndroidPlayerHost.kt').read_text()
+panel = bindings[bindings.index('private class BackdropPlayerFrost'):].split('\n}',1)[0] + '\n}'
+(android_ui / 'player/PhoneFrost.kt').write_text('''// BitChord AndroidPlayerHost and IosMenu, adapted for the sharedUi Android target.
+package com.music.bitchord.ui.player
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.dp
+import com.music.bitchord.ui.components.backdrop.Backdrop
+import com.music.bitchord.ui.components.backdrop.drawBackdrop
+import com.music.bitchord.ui.components.backdrop.effects.blur
+import com.music.bitchord.ui.components.backdrop.effects.colorControls
+import com.music.bitchord.ui.components.backdrop.backdrops.SnapshotBackdrop
+import com.music.bitchord.ui.components.backdrop.backdrops.rememberSnapshotBackdrop
+import com.music.bitchord.ui.components.backdrop.backdrops.snapshotBackdropSource
+
+@Composable
+fun rememberPhoneFrost(): PlayerFrost? {
+    if (android.os.Build.VERSION.SDK_INT < 31) return null
+    val backdrop = rememberSnapshotBackdrop()
+    return remember(backdrop) { BackdropPlayerFrost(backdrop) }
+}
+
+''' + panel + '\n\n' + frost + '\n')
