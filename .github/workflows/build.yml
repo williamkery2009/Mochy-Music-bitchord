@@ -16,7 +16,7 @@ jobs:
   build_debug:
     name: Build Universal FOSS Debug
     runs-on: ubuntu-latest
-    if: github.actor != 'dependabot[bot]'
+    if: github.actor != 'dependabot[bot]' && !startsWith(github.event.head_commit.message, '[phone-retest]')
     steps:
       - uses: actions/checkout@v5
 
@@ -83,17 +83,33 @@ jobs:
           if-no-files-found: error
 
   phone:
-    if: github.ref == 'refs/heads/bit-chord-native'
+    if: always() && github.ref == 'refs/heads/bit-chord-native' && (needs.build_debug.result == 'success' || startsWith(github.event.head_commit.message, '[phone-retest]'))
     needs: build_debug
+    permissions:
+      actions: read
+      contents: read
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - name: Find the previous instrumentation build for a test-only retry
+        id: source
+        if: startsWith(github.event.head_commit.message, '[phone-retest]')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs?branch=bit-chord-native&event=push&per_page=20" --jq '[.workflow_runs[] | select(.status=="completed" and (.head_commit.message|startswith("[phone-retest]")|not))][0].id')
+          [[ "$run" =~ ^[0-9]+$ ]]
+          echo "run=$run" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.source.outputs.run || github.run_id }}
           name: app-universal-foss-debug
           path: app/build/outputs/apk/universalFoss/debug
       - uses: actions/download-artifact@v4
         with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.source.outputs.run || github.run_id }}
           name: bit-chord-tests
           path: app/build/outputs/apk/androidTest/universalFoss/debug
       - name: Enable emulator acceleration
@@ -107,7 +123,8 @@ jobs:
         if: github.ref == 'refs/heads/bit-chord-native'
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: 36
+          emulator-options: -no-window -gpu software -feature -Vulkan -no-snapshot -noaudio -no-boot-anim
           arch: x86_64
           target: default
           profile: pixel_6

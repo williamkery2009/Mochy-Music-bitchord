@@ -17,7 +17,7 @@ adb shell wm size 720x1600
 adb shell wm density 300
 adb install -r "$(find app/build/outputs/apk/universalFoss/debug -name '*.apk' -print -quit)"
 adb install -r "$(find app/build/outputs/apk/androidTest/universalFoss/debug -name '*.apk' -print -quit)"
-"$ANDROID_HOME/platform-tools/adb" logcat -v threadtime MochyCrash:E AndroidRuntime:E TestRunner:I ActivityManager:W "*:S" >phone-check/live.txt </dev/null &
+"$ANDROID_HOME/platform-tools/adb" logcat -v threadtime TestRunner:I "*:W" >phone-check/live.txt </dev/null &
 logger=$!
 timeout 130s "$ANDROID_HOME/platform-tools/adb" shell am instrument -w -e class com.mochyy.mochymusic.ui.player.BitChordPhoneTest "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee phone-check/result.txt
 grep -F 'OK (1 test)' phone-check/result.txt
