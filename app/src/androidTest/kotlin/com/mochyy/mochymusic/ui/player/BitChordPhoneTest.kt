@@ -132,6 +132,15 @@ class BitChordPhoneTest {
             }
             Thread.sleep(6000)
             screenshot("player")
+            press("Pause")
+            Thread.sleep(1200)
+            instrumentation.runOnMainSync {
+                check(!connection.player.playWhenReady)
+                connection.player.seekTo(2500L)
+            }
+            press("Play")
+            Thread.sleep(900)
+            instrumentation.runOnMainSync { check(connection.player.playWhenReady) }
             press("Lyrics")
             Thread.sleep(2200)
             screenshot("lyrics")
@@ -142,7 +151,17 @@ class BitChordPhoneTest {
             press("Up next")
             Thread.sleep(2200)
             screenshot("queue")
-            instrumentation.runOnMainSync { connection.player.pause() }
+            instrumentation.runOnMainSync { connection.player.seekToNextMediaItem() }
+            Thread.sleep(1800)
+            instrumentation.runOnMainSync {
+                check(connection.player.currentMediaItemIndex == 1)
+                connection.player.pause()
+                preview.value = true
+            }
+            Thread.sleep(800)
+            instrumentation.runOnMainSync { preview.value = false }
+            Thread.sleep(1600)
+            instrumentation.runOnMainSync { check(!activity.isFinishing) }
         } finally {
             instrumentation.runOnMainSync { screen?.finish() }
         }

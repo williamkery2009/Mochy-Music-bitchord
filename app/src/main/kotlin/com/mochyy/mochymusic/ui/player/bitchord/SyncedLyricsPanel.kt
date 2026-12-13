@@ -11,6 +11,7 @@ import com.mochyy.mochymusic.ui.player.LyricsReadings
 import com.mochyy.mochymusic.viewmodels.LyricsScreenViewModel
 import com.music.bitchord.data.lyrics.*
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -61,15 +62,16 @@ internal fun rememberCaptions(id: String, host: MochyHost): Captions {
     val entity by connection.currentLyrics.collectAsState(initial = null)
     val row = entity?.takeIf { it.id == id }
     val raw = row?.lyrics
-    val entries by produceState<List<LyricsEntry>?>(null, raw) {
+    val parsed by produceState<Pair<List<LyricsEntry>, List<LyricLine>>?>(null, raw) {
         value = null
         if (!raw.isNullOrBlank() && raw != LYRICS_NOT_FOUND) {
             value = withContext(Dispatchers.Default) {
                 runCatching { LyricsUtils.parseLyricsCached(raw).ifEmpty { LyricsUtils.parsePlainLyrics(raw) } }
-                    .getOrDefault(emptyList())
+                    .getOrDefault(emptyList()).let { it to adaptLines(it) }
             }
         }
     }
+    val entries = parsed?.first
     val lines = entries.orEmpty()
     if (lines.isNotEmpty()) LyricsReadings(lines, id, LocalDatabase.current, row)
     LaunchedEffect(id, lines) {
@@ -78,7 +80,7 @@ internal fun rememberCaptions(id: String, host: MochyHost): Captions {
         if (lines.isEmpty()) return@LaunchedEffect
         combine(lines.map { line ->
             combine(line.translatedTextFlow, line.romanizedTextFlow) { a, b -> a to b }
-        }) { it.toList() }.collect { result ->
+        }) { it.toList() }.flowOn(Dispatchers.Default).collect { result ->
             fun mapped(values: List<String?>): List<LyricLine> =
                 if (values.all { it.isNullOrBlank() }) emptyList() else lines.mapIndexed { index, line ->
                     LyricLine(line.time, values[index] ?: line.text)
@@ -89,6 +91,6 @@ internal fun rememberCaptions(id: String, host: MochyHost): Captions {
     }
     return remember(entries, row?.provider, raw) {
         val provider = LyricsSource.entries.find { it.label.equals(row?.provider, true) || it.name.equals(row?.provider, true) }
-        Captions(entries?.let(::adaptLines), provider, raw == LYRICS_NOT_FOUND || raw?.isBlank() == true || entries?.isEmpty() == true)
+        Captions(parsed?.second, provider, raw == LYRICS_NOT_FOUND || raw?.isBlank() == true || entries?.isEmpty() == true)
     }
 }

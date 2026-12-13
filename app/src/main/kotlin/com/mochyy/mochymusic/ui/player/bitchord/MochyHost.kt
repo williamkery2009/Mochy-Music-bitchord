@@ -86,14 +86,18 @@ internal class MochyHost(private val app: Context) : PlayerHost, com.music.bitch
     override val party = MutableStateFlow(PartyUi())
     override val outputFormat = MutableStateFlow(OutputFormatUi())
     override val volume = object : SystemVolume {
-        private val steps get() = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        private var steps = 1
+        private var currentStep = -1
         override val level = MutableStateFlow(0f)
         override fun refresh() {
-            level.value = audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / steps
+            steps = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            currentStep = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+            level.value = currentStep.toFloat() / steps
         }
         override fun set(level: Float) {
-            runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC,
-                (level.coerceIn(0f, 1f) * steps).roundToInt(), 0) }
+            val step = (level.coerceIn(0f, 1f) * steps).roundToInt()
+            if (step == currentStep) return
+            runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, step, 0) }
             refresh()
         }
     }

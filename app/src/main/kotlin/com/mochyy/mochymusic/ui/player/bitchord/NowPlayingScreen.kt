@@ -28,7 +28,13 @@ import com.music.bitchord.ui.player.OutputFormatUi
 import com.music.bitchord.ui.player.PlayerPlatform
 import com.music.bitchord.ui.player.NowPlayingScreen as OriginalPlayer
 import com.music.bitchord.ui.theme.PhoneTheme
-import kotlinx.coroutines.delay
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import com.mochyy.mochymusic.ui.player.models.QueueState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.withContext
 
 private var installedHost: MochyHost? = null
 
@@ -54,7 +60,8 @@ internal fun NowPlayingScreen(actions: StyleActions, modifier: Modifier, preview
     }
     val showing = rememberStyleShowing()
     val visible by remember(showing) { derivedStateOf { showing() } }
-    if (!visible) return
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    if (!visible || !lifecycle.isAtLeast(Lifecycle.State.STARTED)) return
     val app = LocalContext.current.applicationContext
     val host = remember(app) {
         installedHost ?: MochyHost(app).also {
@@ -66,28 +73,29 @@ internal fun NowPlayingScreen(actions: StyleActions, modifier: Modifier, preview
     val track by connection.uiState.trackInfo.collectAsState()
     val metadata by connection.mediaMetadata.collectAsState()
     val state by connection.uiState.transportState.collectAsState()
-    val queue by connection.queueSnapshot.collectAsState()
+    // Publish queue actions and rows together so callbacks never index a different snapshot.
+    val mapped by produceState(QueueState() to emptyList<Song>(), connection) {
+        connection.queueSnapshot.collectLatest { snapshot ->
+            val rows = withContext(Dispatchers.Default) {
+                if (snapshot.items === value.first.items) value.second else snapshot.toPlayerRows()
+            }
+            value = snapshot to rows
+        }
+    }
+    val (queue, songs) = mapped
     val duration = rememberDurationMs()
     val (autoplay) = rememberPreference(InfiniteQueueKey, defaultValue = true)
-    val position = remember(connection) { PlaybackPosition() }
     val id = track.mediaId
+    val position = remember(connection) {
+        PlaybackPosition().apply {
+            report(connection.uiState.progressState.value.position.coerceAtLeast(0), isPlaying = state.isPlaying)
+        }
+    }
     val offset by connection.lyricsOffsetMs.collectAsState()
     val format by connection.currentFormat.collectAsState(initial = null)
     val facts by remember(connection, id) { connection.streamFacts(id) }.collectAsState(initial = null)
     val captions = key(id) { rememberCaptions(id, host) }
     val current = queue.currentIndex
-    val songs = remember(queue) {
-        queue.items.map { item ->
-            Song(item.mediaId, item.title, item.artist, item.artworkUri?.toString(),
-                durationText = item.duration.takeIf { it > 0 }?.let { makeTimeString(it) },
-                queueEntryId = item.uid.toString(),
-                queueTier = when {
-                    item.isAutoplay -> QueueTier.AUTOPLAY
-                    item.isManual -> QueueTier.USER_QUEUE
-                    else -> QueueTier.CONTEXT
-                })
-        }
-    }
     val song = remember(track, metadata, duration, songs, current) {
         val info = metadata?.takeIf { it.id == id }
         val slot = songs.getOrNull(current)?.takeIf { it.videoId == id }
@@ -100,7 +108,6 @@ internal fun NowPlayingScreen(actions: StyleActions, modifier: Modifier, preview
     DisposableEffect(connection, actions, id) {
         host.actions = actions
         host.settings.saveOffset = { ms -> connection.database.query { updateLyricsOffset(id, ms) } }
-        host.volume.refresh()
         NerdStats.onTrackTransition(id)
         onDispose {
             host.actions = null
@@ -121,17 +128,31 @@ internal fun NowPlayingScreen(actions: StyleActions, modifier: Modifier, preview
         NerdStats.publish(NerdStats.Snapshot(mime, stream?.bitrate?.div(1000),
             facts?.sampleRate ?: stream?.sampleRate, null, mediaId = id), NerdStats.currentGeneration)
     }
-    LaunchedEffect(host) {
-        while (true) { host.volume.refresh(); delay(500) }
+    DisposableEffect(host) {
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
+                if (intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1) ==
+                    android.media.AudioManager.STREAM_MUSIC) host.volume.refresh()
+            }
+        }
+        androidx.core.content.ContextCompat.registerReceiver(app, receiver,
+            android.content.IntentFilter("android.media.VOLUME_CHANGED_ACTION"),
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+        host.volume.refresh()
+        onDispose { app.unregisterReceiver(receiver) }
     }
     LaunchedEffect(connection, id, state.isPlaying) {
         position.seeks++
         var previous = -1L
+        var lastSeek = position.seeks
         connection.uiState.progressState.collect { sample ->
             val now = sample.position.coerceAtLeast(0)
-            if (previous >= 0 && (now < previous - 200 || now > previous + 1500)) position.seeks++
+            val requested = lastSeek != position.seeks
+            if (!requested && previous >= 0 && (now < previous - 200 || now > previous + 1500)) position.seeks++
             // BitChord interpolates the playhead between reports.
-            if (state.isPlaying && previous >= 0 && now - previous in 0L..199L) return@collect
+            if (!requested && previous >= 0 && (now == previous ||
+                (state.isPlaying && now - previous in 1L..199L))) return@collect
+            lastSeek = position.seeks
             position.report(now, isPlaying = state.isPlaying)
             previous = now
         }
@@ -198,4 +219,15 @@ internal fun NowPlayingScreen(actions: StyleActions, modifier: Modifier, preview
             )
         }
     }
+}
+
+private fun QueueState.toPlayerRows() = items.map { item ->
+    Song(item.mediaId, item.title, item.artist, item.artworkUri?.toString(),
+        durationText = item.duration.takeIf { it > 0 }?.let { makeTimeString(it) },
+        queueEntryId = item.uid.toString(),
+        queueTier = when {
+            item.isAutoplay -> QueueTier.AUTOPLAY
+            item.isManual -> QueueTier.USER_QUEUE
+            else -> QueueTier.CONTEXT
+        })
 }

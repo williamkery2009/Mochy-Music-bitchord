@@ -41,20 +41,20 @@ jobs:
       - name: Compile and package
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleArm64FossDebug --stacktrace
+          ./gradlew :app:assembleArm64FossFast --stacktrace
       - uses: actions/upload-artifact@v4
         with:
-          name: Mochy-BitChord-arm64-debug
-          path: app/build/outputs/apk/arm64Foss/debug/*.apk
+          name: Mochy-BitChord-arm64-fast
+          path: app/build/outputs/apk/arm64Foss/fast/*.apk
           if-no-files-found: error
       - name: Verify APK signature, package and architecture
         run: |
           set -eu
-          apk=$(find app/build/outputs/apk/arm64Foss/debug -name '*.apk' -print -quit)
+          apk=$(find app/build/outputs/apk/arm64Foss/fast -name '*.apk' -print -quit)
           buildtools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           "$buildtools/apksigner" verify --verbose "$apk"
           "$buildtools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
-          grep -F "package: name='com.mochy.mochymusic.bitchord.debug'" "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='com.mochy.mochymusic.bitchord.fast'" "$RUNNER_TEMP/badging.txt"
           grep -F "native-code: 'arm64-v8a'" "$RUNNER_TEMP/badging.txt"
           sha256sum "$apk"
       - name: Unit tests

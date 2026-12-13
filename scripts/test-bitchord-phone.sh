@@ -6,6 +6,7 @@ app=com.mochy.mochymusic.bitchord.debug
 collect() {
     if [[ -n "${observer:-}" ]]; then kill "$observer" || true; fi
     if [[ -n "${logger:-}" ]]; then kill "$logger" || true; fi
+    adb shell dumpsys gfxinfo "$app" framestats > phone-check/frames.txt || true
     adb exec-out run-as "$app" cat files/last_crash.txt >phone-check/crash.txt || true
     adb logcat -d "*:W" | tail -2000 > phone-check/errors.txt || true
     adb exec-out screencap -p > phone-check/final.png || true
@@ -28,9 +29,9 @@ for key in [b'setupCompleted', b'modulePackPrompted']:
     sys.stdout.buffer.write(bytes([10,len(key)+6,10,len(key)]) + key + bytes([18,2,8,1]))
 SEED
 adb shell pm grant "$app" android.permission.POST_NOTIFICATIONS
-adb shell settings put global window_animation_scale 0
-adb shell settings put global transition_animation_scale 0
-adb shell settings put global animator_duration_scale 0
+adb shell settings put global window_animation_scale 1
+adb shell settings put global transition_animation_scale 1
+adb shell settings put global animator_duration_scale 1
 "$ANDROID_HOME/platform-tools/adb" logcat -v threadtime TestRunner:I "*:W" >phone-check/live.txt </dev/null &
 logger=$!
 (
