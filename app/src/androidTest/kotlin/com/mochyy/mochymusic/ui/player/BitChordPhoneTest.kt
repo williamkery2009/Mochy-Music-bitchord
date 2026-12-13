@@ -100,6 +100,7 @@ class BitChordPhoneTest {
                 for (track in tracks) upsert(LyricsEntity(track.id,
                     "[00:00.00]The evening turns to gold\n[00:08.00]Light over the water\n[00:15.00]The skyline fades away\n[00:23.00]One more night\n[00:28.00]One more song", "LRCLIB"))
             }
+            val preview = androidx.compose.runtime.mutableStateOf(true)
             scenario.onActivity { activity ->
                 connection.player.setMediaItems(tracks.map { it.toMediaItem() })
                 connection.player.prepare()
@@ -107,11 +108,13 @@ class BitChordPhoneTest {
                 activity.setContent {
                     CompositionLocalProvider(LocalPlayerConnection provides connection,
                         LocalDatabase provides connection.database) {
-                        NowPlayingScreen(StyleActions({}, {}), Modifier.fillMaxSize(), false)
+                        NowPlayingScreen(StyleActions({}, {}), Modifier.fillMaxSize(), preview.value)
                     }
                 }
             }
-            Thread.sleep(4500)
+            Thread.sleep(1800)
+            scenario.onActivity { preview.value = false }
+            Thread.sleep(6000)
             screenshot("player")
             press("Lyrics")
             Thread.sleep(2200)

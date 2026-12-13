@@ -74,6 +74,28 @@ jobs:
       - name: Assemble BitChord instrumentation
         if: github.ref == 'refs/heads/bit-chord-native'
         run: ./gradlew :app:assembleUniversalFossDebugAndroidTest --no-configuration-cache
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/bit-chord-native'
+        with:
+          name: bit-chord-tests
+          path: app/build/outputs/apk/androidTest/universalFoss/debug/*.apk
+          retention-days: 2
+          if-no-files-found: error
+
+  phone:
+    if: github.ref == 'refs/heads/bit-chord-native'
+    needs: build_debug
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-universal-foss-debug
+          path: app/build/outputs/apk/universalFoss/debug
+      - uses: actions/download-artifact@v4
+        with:
+          name: bit-chord-tests
+          path: app/build/outputs/apk/androidTest/universalFoss/debug
       - name: Enable emulator acceleration
         if: github.ref == 'refs/heads/bit-chord-native'
         run: |
@@ -89,6 +111,8 @@ jobs:
           arch: x86_64
           target: default
           profile: pixel_6
+          ram-size: 3072M
+          heap-size: 512M
           disable-animations: false
           script: bash scripts/test-bitchord-phone.sh
       - uses: actions/upload-artifact@v4
