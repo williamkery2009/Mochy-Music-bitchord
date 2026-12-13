@@ -645,6 +645,16 @@ private fun PlayerSheet(
     val seekBarTop = remember { floatArrayOf(Float.NaN) }
 
     var lyricsImmersive by remember { mutableStateOf(false) }
+    var lyricTouchTick by remember { mutableStateOf(0L) }
+    LaunchedEffect(showLyrics, lyricTouchTick, studioEngaged) {
+        if (!showLyrics || studioEngaged) {
+            lyricsImmersive = false
+        } else {
+            lyricsImmersive = false
+            kotlinx.coroutines.delay(5000L)
+            lyricsImmersive = true
+        }
+    }
     // the queue hides the controls the same way when scrolled, each page with its own flag so one never hides the other's controls
     var queueImmersive by remember { mutableStateOf(false) }
     // kept as State so toggling lyrics/queue immersion doesn't recompose the entire player every frame
@@ -964,7 +974,7 @@ private fun PlayerSheet(
             collapsedSwipe = miniSwipe,
             // the full video mode closes, opens its pane and scrolls by itself; the sheet read its swipes upright and fought its lists for them
             dragsWhenOpen = { currentPlayerStyle != PlayerStyle.VIDEO },
-            onTouchActivity = handleState::onTouchActivity,
+            onTouchActivity = { handleState.onTouchActivity(); if (showLyrics) lyricTouchTick++ },
             pureBlack = pureBlack,
             sharedContent = {
                 MorphingCover(
