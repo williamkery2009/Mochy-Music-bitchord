@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
@@ -41,7 +42,7 @@ internal fun NowPlayingScreen(actions: StyleActions, modifier: Modifier, preview
     val track by connection.uiState.trackInfo.collectAsState()
     val transport by connection.uiState.transportState.collectAsState()
     val showing = rememberStyleShowing()
-    val visible = !preview && showing()
+    val visible = !preview && showing() && rememberIsForeground()
     var page by remember { mutableStateOf(Page.Art) }
     val lyrics = page == Page.Lyrics
     var hidden by remember { mutableStateOf(false) }
@@ -135,7 +136,7 @@ internal fun NowPlayingScreen(actions: StyleActions, modifier: Modifier, preview
                         Glyph(R.drawable.lyrics, "Lyrics", 26.dp, 48.dp, disc = lyrics) {
                             page = if (lyrics) Page.Art else Page.Lyrics
                         }
-                        Row(Modifier.clip(CircleShape).background(Color.White.copy(.17f)), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.clip(CircleShape).vibrantChrome(true).background(Color.White.copy(.17f)), verticalAlignment = Alignment.CenterVertically) {
                             Glyph(R.drawable.bc_ic_output_speaker, "Audio output", 23.dp, 48.dp) { actions.onOpenSheet?.invoke(SheetKind.Output) }
                             Box(Modifier.size(1.dp, 18.dp).background(Color.White.copy(.3f)))
                             Glyph(if (lyrics) R.drawable.more_horiz else R.drawable.queue_music,
@@ -158,7 +159,7 @@ private fun Glyph(icon: Int, label: String, size: Dp, touch: Dp, enabled: Boolea
                   disc: Boolean = false, heightScale: Float = 1f, click: () -> Unit) {
     Box(Modifier.size(touch).clip(CircleShape).clickable(enabled = enabled, role = Role.Button, onClick = click),
         Alignment.Center) {
-        if (disc) Box(Modifier.size(minOf(35.dp, touch)).background(Color.White.copy(.18f), CircleShape))
+        if (disc) Box(Modifier.size(minOf(35.dp, touch)).additiveChrome(true).background(Color.White.copy(.18f), CircleShape))
         Icon(painterResource(icon), label, Modifier.size(size).scale(1f, heightScale),
             tint = Color.White.copy(if (enabled) 1f else .35f))
     }
@@ -170,22 +171,46 @@ private fun TransportRow(compact: Boolean, visible: Boolean) {
     val state by connection.uiState.transportState.collectAsState()
     val playTouch = if (compact) 76.dp else 92.dp
     val skipSize = if (compact) 44.dp else 53.dp
+    val reduced = android.os.Build.VERSION.SDK_INT >= 26 && !android.animation.ValueAnimator.areAnimatorsEnabled()
+    val motion = rememberExpandedPlayPauseMotion(state.isPlaying, visible, reduced)
+    val interaction = remember { MutableInteractionSource() }
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceAround, Alignment.CenterVertically) {
-        Glyph(R.drawable.bc_ic_player_previous, "Previous", skipSize, 53.dp, state.canSkipPrevious,
-            heightScale = .85f) { connection.seekToPrevious() }
+        SkipButton(true, state.canSkipPrevious, skipSize, visible, reduced) { connection.seekToPrevious() }
         if (visible && state.playbackState == Player.STATE_BUFFERING) {
             Box(Modifier.size(playTouch), Alignment.Center) {
                 CircularProgressIndicator(Modifier.size(if (compact) 30.dp else 38.dp), color = Color.White, strokeWidth = 3.dp)
             }
-        } else Glyph(if (state.isPlaying) R.drawable.bc_ic_player_pause else R.drawable.bc_ic_player_play,
-            if (state.isPlaying) "Pause" else "Play", if (compact) 58.dp else 74.dp, playTouch) {
-            if (state.playbackState == Player.STATE_ENDED) {
-                connection.player.seekTo(0, 0)
-                connection.player.playWhenReady = true
-            } else connection.togglePlayPause()
+        } else {
+            val iconSize = if (compact) 58.dp else 74.dp
+            Box(Modifier.size(playTouch).expandedPlayPausePressCircle(motion, interaction, Color.White, iconSize, 60.dp)
+                .clickable(interactionSource = interaction, indication = null, role = Role.Button) {
+                    motion.onTap()
+                    if (state.playbackState == Player.STATE_ENDED) {
+                        connection.player.seekTo(0, 0)
+                        connection.player.playWhenReady = true
+                    } else connection.togglePlayPause()
+                }, Alignment.Center) {
+                ExpandedPlayPauseGlyph(motion, interaction, painterResource(R.drawable.bc_ic_player_play),
+                    painterResource(R.drawable.bc_ic_player_pause), if (state.isPlaying) "Pause" else "Play",
+                    Color.White, Modifier.size(iconSize))
+            }
         }
-        Glyph(R.drawable.bc_ic_player_next, "Next", skipSize, 53.dp, state.canSkipNext,
-            heightScale = .85f) { connection.seekToNext() }
+        SkipButton(false, state.canSkipNext, skipSize, visible, reduced) { connection.seekToNext() }
+    }
+}
+
+@Composable
+private fun SkipButton(previous: Boolean, enabled: Boolean, iconSize: Dp, visible: Boolean,
+                       reduced: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val motion = rememberPlayerSkipMotion(visible, reduced)
+    Box(Modifier.size(53.dp).playerSkipPressCircle(motion, interaction, enabled, Color.White, iconSize, 60.dp)
+        .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button) {
+            motion.onTap()
+            onClick()
+        }, Alignment.Center) {
+        PlayerSkipGlyph(motion, if (previous) "Previous" else "Next", Color.White.copy(if (enabled) 1f else .35f),
+            Modifier.size(iconSize).scale(1f, .85f), previous)
     }
 }
 
@@ -193,7 +218,7 @@ private fun TransportRow(compact: Boolean, visible: Boolean) {
 private fun PlayerScrubber(id: String, visible: Boolean, actions: StyleActions) {
     val connection = LocalPlayerConnection.current ?: return
     val duration = rememberDurationMs()
-    val position = rememberLivePosition(animated = visible)
+    val position = rememberLivePosition(animated = false)
     val facts by remember(connection, id) { connection.streamFacts(id) }.collectAsState(initial = null)
     val badge = streamBadgeText(facts, true)
     var drag by remember { mutableStateOf<Float?>(null) }

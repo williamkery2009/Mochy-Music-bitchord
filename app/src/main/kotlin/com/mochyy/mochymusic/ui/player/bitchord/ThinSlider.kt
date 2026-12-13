@@ -183,6 +183,7 @@ fun ThinSlider(
         Canvas(
             Modifier
                 .fillMaxWidth()
+                .vibrantChrome(vibrant)
                 .height(height),
         ) {
             val radius = CornerRadius(size.height / 2f)

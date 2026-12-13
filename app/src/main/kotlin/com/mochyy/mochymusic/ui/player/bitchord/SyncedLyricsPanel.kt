@@ -115,34 +115,34 @@ internal fun SyncedLyricsPanel(trackKey: String, hidden: Boolean, reveal: () -> 
     }
 }
 
+// Keep the renderer on whole lines when a provider has no usable word alignment.
+internal fun LyricsEntry.toBitChordLine(): LyricLine {
+    val source = syllables?.takeIf { it.isNotEmpty() } ?: words.orEmpty()
+    var cursor = 0
+    var lastStart = Long.MIN_VALUE
+    val aligned = mutableListOf<LyricWord>()
+    for (word in source) {
+        val token = word.text.trim()
+        if (token.isEmpty()) continue
+        val index = text.indexOf(token, cursor, ignoreCase = true)
+        val start = (1000 * word.startTime).toLong()
+        val end = (1000 * word.endTime).toLong()
+        if (index < 0 || !word.startTime.isFinite() || !word.endTime.isFinite() ||
+            start < lastStart || end <= start) return LyricLine(time, text)
+        cursor = index + token.length
+        lastStart = start
+        aligned.add(LyricWord(start, end, text.substring(index, cursor)))
+    }
+    return LyricLine(time, text, aligned)
+}
+
 @Composable
 private fun SungLine(line: LyricsEntry, clock: LivePosition, active: Boolean) {
-    val words = line.syllables?.takeIf { it.isNotEmpty() } ?: line.words.orEmpty()
-    val ends = remember(line) {
-        var from = 0
-        words.map { word ->
-            val token = word.text.trim()
-            val start = line.text.indexOf(token, from, ignoreCase = true)
-            if (start >= 0) from = start + token.length
-            from
-        }
-    }
-    val lit by remember(line, clock, active) {
-        derivedStateOf {
-            if (!active || words.isEmpty()) line.text.length else {
-                val now = clock.positionMs() / 1000.0
-                val index = words.indexOfLast { it.startTime <= now }
-                if (index < 0) 0 else if (index == words.lastIndex) line.text.length else ends[index]
-            }
-        }
-    }
-    val text = remember(line.text, lit) {
-        buildAnnotatedString {
-            append(line.text)
-            if (lit < length) addStyle(SpanStyle(color = Color.White.copy(.45f)), lit, length)
-        }
-    }
-    Text(text, color = Color.White, fontWeight = FontWeight.Bold,
+    val adapted = remember(line) { line.toBitChordLine() }
+    val style = TextStyle(fontWeight = FontWeight.Bold,
         fontSize = if (line.isBackground) 23.sp else 30.sp,
         lineHeight = if (line.isBackground) 29.sp else 36.sp)
+    if (adapted.isWordSynced && active) {
+        SweptLyricLine(adapted, clock, style, dimAlpha = .45f, glowAlpha = .42f, feather = true)
+    } else Text(line.text, color = Color.White, style = style)
 }
