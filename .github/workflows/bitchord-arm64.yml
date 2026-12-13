@@ -1,0 +1,31 @@
+name: BitChord ARM64 development build
+on:
+  push:
+    branches: [bit-chord-native]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - name: Install SDK and NDK
+        run: sdkmanager "platforms;android-37" "ndk;27.0.12077973"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compile and package
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleArm64FossDebug --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mochy-BitChord-arm64-debug
+          path: app/build/outputs/apk/arm64/foss/debug/*.apk
+          if-no-files-found: error
