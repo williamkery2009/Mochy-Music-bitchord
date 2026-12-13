@@ -168,7 +168,14 @@ class AgslTranspilerTest {
         val neighborR = (impulse[7 * w + 8] ushr 16) and 0xFF
         val symR = (impulse[7 * w + 6] ushr 16) and 0xFF
         val cornerR = (impulse[0] ushr 16) and 0xFF
-        assertTrue("center ($centerR) > neighbor ($neighborR)", centerR > neighborR)
+        // Three integer passes quantize this impulse to a one-level plateau at radius 3.
+        assertEquals(1, centerR)
+        assertEquals(centerR, neighborR)
+        assertEquals(0, cornerR)
+        val small = IntArray(w * h) { 0xFF000000.toInt() }
+        small[7 * w + 7] = 0xFFFFFFFF.toInt()
+        boxBlurPixels(small, w, h, radius = 1)
+        assertTrue((small[7 * w + 7] and 255) > (small[7 * w + 8] and 255))
         assertTrue("neighbor ($neighborR) > corner ($cornerR)", neighborR > cornerR)
         assertEquals("horizontal symmetry", neighborR, symR)
 

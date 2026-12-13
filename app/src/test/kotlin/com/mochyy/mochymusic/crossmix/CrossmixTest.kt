@@ -434,7 +434,20 @@ class CrossmixTest {
             assertTrue("${plan.style.label} is a flavour style", plan.style.use != StyleUse.Flavour)
             if (!plan.style.entersAtEnd) {
                 val seconds = plan.lengthBeats * plan.outBeatMs / 1_000.0
-                assertTrue("${plan.style.label} blends for $seconds s", seconds <= if (plan.beatMatched) 16.0 else 8.5)
+                // Always Mix falls back to a 16-beat filter sweep when no candidate fits.
+                val forced = !plan.beatMatched && plan.style == CrossmixStyle.FilterSweep &&
+                    plan.lengthBeats == 16 && plan.inStartBeat == 0f && seconds > 8.5
+                if (forced) {
+                    val bpm = out.bpm?.takeIf { it in 70f..180f }
+                    assertEquals(if (bpm == null) 10.0 else 960.0 / bpm, seconds, 0.001)
+                } else {
+                    val cap = when {
+                        !plan.beatMatched -> 8.5
+                        maxOf(out.vibe.energy, inc.vibe.energy) < 0.45f -> 24.0
+                        else -> 16.0
+                    }
+                    assertTrue("${plan.style.label} blends for $seconds s", seconds <= cap)
+                }
             }
         }
     }

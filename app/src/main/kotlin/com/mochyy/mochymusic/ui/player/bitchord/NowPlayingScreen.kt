@@ -29,6 +29,9 @@ import coil3.compose.AsyncImage
 import com.mochyy.mochymusic.LocalPlayerConnection
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.modules.skin.SheetKind
+import com.mochyy.mochymusic.ui.component.GlassState
+import com.mochyy.mochymusic.ui.component.glassRoot
+import com.mochyy.mochymusic.ui.component.FrostedChromeGlass
 import com.mochyy.mochymusic.ui.player.*
 import com.mochyy.mochymusic.ui.player.styles.*
 import com.mochyy.mochymusic.utils.makeTimeString
@@ -77,7 +80,9 @@ internal fun NowPlayingScreen(actions: StyleActions, modifier: Modifier, preview
             }
         } finally { touched = false }
     }) {
-        MeshGradientBackground(rememberArtworkColors(track.thumbnailUrl), trackKey = track.mediaId,
+        val glass = remember { GlassState() }
+        MeshGradientBackground(rememberArtworkColors(track.thumbnailUrl),
+            modifier = Modifier.glassRoot(glass) { visible && !hidden }, trackKey = track.mediaId,
             animated = visible, paused = !transport.isPlaying)
         BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 30.dp)) {
             val wide = maxWidth > maxHeight
@@ -85,7 +90,8 @@ internal fun NowPlayingScreen(actions: StyleActions, modifier: Modifier, preview
             val panel = if (wide) maxWidth * 0.46f else maxWidth
             val controlsWidth = if (wide) maxWidth - panel - 24.dp else panel
             val controlsHeight = if (maxHeight < 370.dp) 180.dp else if (compact) 232.dp else 278.dp
-            val slot = if (wide) maxHeight - 44.dp else maxHeight - controlsHeight - 44.dp
+            val artControls = if (maxHeight < 370.dp) 180.dp else if (maxHeight < 620.dp) 232.dp else 278.dp
+            val slot = if (wide) maxHeight - 44.dp else maxHeight - artControls - 44.dp
             val fullArt = minOf(panel, slot - if (wide) 0.dp else 80.dp).coerceAtLeast(54.dp)
             val side = lerp(fullArt, 54.dp, open.value)
             val top = lerp(((slot - fullArt - if (wide) 0.dp else 80.dp) / 2).coerceAtLeast(0.dp), 0.dp, open.value)
@@ -105,13 +111,13 @@ internal fun NowPlayingScreen(actions: StyleActions, modifier: Modifier, preview
                 }
             }
             val titleX = lerp(if (wide) panel + 24.dp else 0.dp, 66.dp, open.value)
-            val titleY = lerp(if (wide) ((maxHeight - controlsHeight - 60.dp) / 2).coerceAtLeast(0.dp)
+            val titleY = lerp(if (wide) ((maxHeight - artControls - 60.dp) / 2).coerceAtLeast(0.dp)
                 else top + fullArt + 56.dp, 34.dp, open.value)
             Row(Modifier.offset(titleX, titleY).width(lerp(controlsWidth, panel - 66.dp, open.value)).height(60.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(track.title, Modifier.basicMarquee(), Color.White, 20.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                    Text(track.artist, Modifier.basicMarquee(), Color.White.copy(.65f), 20.sp, maxLines = 1)
+                    Text(track.title, Modifier.basicMarquee(), Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(track.artist, Modifier.basicMarquee(), Color.White.copy(.65f), fontSize = 20.sp, maxLines = 1)
                 }
                 if (page == Page.Art && controlsWidth > 235.dp)
                     Glyph(if (track.liked) R.drawable.ic_np_star_filled else R.drawable.ic_np_star,
@@ -120,7 +126,7 @@ internal fun NowPlayingScreen(actions: StyleActions, modifier: Modifier, preview
             }
             if (page != Page.Art) {
                 val bottom = if (wide || hidden) 0.dp else controlsHeight
-                Box(Modifier.width(panel).fillMaxHeight().padding(top = 102.dp, bottom = bottom)) {
+                Box(Modifier.width(panel).graphicsLayer { alpha = open.value }.fillMaxHeight().padding(top = 102.dp, bottom = bottom)) {
                     if (lyrics) SyncedLyricsPanel(track.mediaId, hidden, { tick++ }, actions)
                     else QueueScreen(onClose = { page = Page.Art }, contentBottomInset = 0.dp,
                         controlsClearance = 0.dp, showHeader = false, modifier = Modifier.fillMaxSize())
@@ -129,19 +135,30 @@ internal fun NowPlayingScreen(actions: StyleActions, modifier: Modifier, preview
             androidx.compose.animation.AnimatedVisibility(!hidden, Modifier.align(if (wide) Alignment.BottomEnd else Alignment.BottomCenter)) {
                 Column(Modifier.width(controlsWidth).height(controlsHeight),
                     verticalArrangement = Arrangement.SpaceEvenly, horizontalAlignment = Alignment.CenterHorizontally) {
-                    key(track.mediaId) { PlayerScrubber(track.mediaId, visible, actions) }
+                    key(track.mediaId) { PlayerScrubber(track.mediaId, actions) }
                     TransportRow(compact, visible)
                     if (controlsHeight > 180.dp) VolumeRow(visible)
                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
                         Glyph(R.drawable.lyrics, "Lyrics", 26.dp, 48.dp, disc = lyrics) {
                             page = if (lyrics) Page.Art else Page.Lyrics
                         }
-                        Row(Modifier.clip(CircleShape).vibrantChrome(true).background(Color.White.copy(.17f)), verticalAlignment = Alignment.CenterVertically) {
-                            Glyph(R.drawable.bc_ic_output_speaker, "Audio output", 23.dp, 48.dp) { actions.onOpenSheet?.invoke(SheetKind.Output) }
-                            Box(Modifier.size(1.dp, 18.dp).background(Color.White.copy(.3f)))
-                            Glyph(if (lyrics) R.drawable.more_horiz else R.drawable.queue_music,
-                                if (lyrics) "Lyrics providers" else "Devices", 22.dp, 48.dp) {
-                                actions.onOpenSheet?.invoke(if (lyrics) SheetKind.LyricsProvider else SheetKind.Devices)
+                        Box(Modifier.clip(CircleShape).glassRim(CircleShape)) {
+                            if (visible && android.os.Build.VERSION.SDK_INT >= 31)
+                                FrostedChromeGlass(glass, false, null, Modifier.matchParentSize(), fallbackBlur = false)
+                            Row(Modifier.background(Color.White.copy(.15f)), verticalAlignment = Alignment.CenterVertically) {
+                                if (page == Page.Queue) {
+                                    Glyph(if (transport.shuffleModeEnabled) R.drawable.shuffle_on else R.drawable.shuffle,
+                                        "Shuffle", 23.dp, 48.dp, disc = transport.shuffleModeEnabled) { connection.toggleShuffle() }
+                                    Glyph(if (transport.repeatMode == Player.REPEAT_MODE_ONE) R.drawable.repeat_one else R.drawable.repeat,
+                                        "Repeat", 23.dp, 48.dp, disc = transport.repeatMode != Player.REPEAT_MODE_OFF) { connection.toggleRepeat() }
+                                } else {
+                                    Glyph(R.drawable.bc_ic_output_speaker, "Audio output", 23.dp, 48.dp) { actions.onOpenSheet?.invoke(SheetKind.Output) }
+                                    Box(Modifier.size(1.dp, 18.dp).background(Color.White.copy(.3f)))
+                                    Glyph(if (lyrics) R.drawable.more_horiz else R.drawable.speaker_apple,
+                                        if (lyrics) "Lyrics providers" else "Devices", 22.dp, 48.dp) {
+                                        actions.onOpenSheet?.invoke(if (lyrics) SheetKind.LyricsProvider else SheetKind.Devices)
+                                    }
+                                }
                             }
                         }
                         Glyph(R.drawable.apple_queue, "Queue", 26.dp, 48.dp, disc = page == Page.Queue) {
@@ -215,7 +232,7 @@ private fun SkipButton(previous: Boolean, enabled: Boolean, iconSize: Dp, visibl
 }
 
 @Composable
-private fun PlayerScrubber(id: String, visible: Boolean, actions: StyleActions) {
+private fun PlayerScrubber(id: String, actions: StyleActions) {
     val connection = LocalPlayerConnection.current ?: return
     val duration = rememberDurationMs()
     val position = rememberLivePosition(animated = false)
@@ -257,3 +274,11 @@ private fun VolumeRow(visible: Boolean) {
         Icon(painterResource(R.drawable.volume_up), null, Modifier.size(20.dp), Color.White.copy(.5f))
     }
 }
+internal fun Modifier.glassRim(shape: androidx.compose.ui.graphics.Shape): Modifier = border(
+    width = 1.dp,
+    brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+        0f to Color.White.copy(alpha = 0.42f),
+        1f to Color.White.copy(alpha = 0.14f),
+    ),
+    shape = shape,
+)
