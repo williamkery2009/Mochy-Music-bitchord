@@ -34,3 +34,16 @@ subprojects {
         }
     }
 }
+
+ // Keep the fork on the SDK 36-compatible OkHttp release line.
+subprojects {
+    configurations.configureEach {
+        resolutionStrategy.eachDependency {
+            if (requested.group == "com.squareup.okhttp3" &&
+                requested.version == "5.5.0") {
+                useVersion("5.3.2")
+                because("Android SDK 36 compatibility")
+            }
+        }
+    }
+}
