@@ -81,6 +81,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Exercise original player on Android
+        timeout-minutes: 10
         if: github.ref == 'refs/heads/bit-chord-native'
         uses: reactivecircus/android-emulator-runner@v2
         with:

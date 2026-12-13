@@ -87,3 +87,11 @@ fun rememberPhoneFrost(): PlayerFrost? {
 }
 
 ''' + panel + '\n\n' + frost + '\n')
+
+# Material3 1.5 removed the 1.3 experimental tooltip ABI. Keep the original
+# icon, description and click handler, omitting only its long-press bubble.
+queue = ui / 'player/PlayerQueue.kt'
+code = queue.read_text()
+start = code.index('    TooltipBox(', code.index('private fun QueueAddAllButton('))
+end = code.index('        IconButton(onClick = onClick, enabled = !locked)', start)
+queue.write_text(code[:start] + '    androidx.compose.foundation.layout.Box {\n' + code[end:])

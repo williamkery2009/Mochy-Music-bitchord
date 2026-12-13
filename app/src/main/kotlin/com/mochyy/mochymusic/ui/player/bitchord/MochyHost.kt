@@ -41,7 +41,7 @@ internal class PhoneSettings : PlayerSettingsSource {
     override val disableSpotifyCanvas = MutableStateFlow<Boolean>(true)
     override val prioritizeSpotifyCanvas = MutableStateFlow<Boolean>(false)
     override val reduceAnimation = MutableStateFlow<Boolean>(!android.animation.ValueAnimator.areAnimatorsEnabled())
-    override val reduceDynamicBlur = MutableStateFlow<Boolean>(false)
+    override val reduceDynamicBlur = MutableStateFlow<Boolean>(true)
     override val disableBlendEffects = MutableStateFlow<Boolean>(false)
     override val showNerdStats = MutableStateFlow<Boolean>(false)
     override val showBestPart = MutableStateFlow<Boolean>(false)

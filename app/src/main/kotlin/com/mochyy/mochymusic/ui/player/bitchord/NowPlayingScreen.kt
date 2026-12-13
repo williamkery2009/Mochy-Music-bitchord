@@ -2,7 +2,13 @@
 // Only the data and event bridge lives here. The phone UI comes from sharedUi.
 package com.mochyy.mochymusic.ui.player.bitchord
 
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.material3.Text
+import coil3.compose.AsyncImage
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -29,8 +35,26 @@ private var installedHost: MochyHost? = null
 @Composable
 internal fun NowPlayingScreen(actions: StyleActions, modifier: Modifier, preview: Boolean) {
     val connection = LocalPlayerConnection.current ?: return
+    // Selector cards must never mount another player or install platform callbacks.
+    if (preview) {
+        val track by connection.uiState.trackInfo.collectAsState()
+        Column(modifier.background(Color(0xff141414))) {
+            AsyncImage(model = track.thumbnailUrl, contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.fillMaxWidth().weight(1f))
+            Column(Modifier.padding(24.dp)) {
+                Text(track.title, color = Color.White, fontSize = 20.sp, maxLines = 1)
+                Text(track.artist, color = Color.LightGray, fontSize = 16.sp, maxLines = 1)
+                Spacer(Modifier.height(24.dp))
+                Box(Modifier.fillMaxWidth().height(3.dp).background(Color.Gray))
+                Text("BitChord", color = Color.LightGray, modifier = Modifier.padding(vertical = 24.dp))
+            }
+        }
+        return
+    }
     val showing = rememberStyleShowing()
-    if (!preview && !showing()) return
+    val visible by remember(showing) { derivedStateOf { showing() } }
+    if (!visible) return
     val app = LocalContext.current.applicationContext
     val host = remember(app) {
         installedHost ?: MochyHost(app).also {
@@ -50,7 +74,7 @@ internal fun NowPlayingScreen(actions: StyleActions, modifier: Modifier, preview
     val offset by connection.lyricsOffsetMs.collectAsState()
     val format by connection.currentFormat.collectAsState(initial = null)
     val facts by remember(connection, id) { connection.streamFacts(id) }.collectAsState(initial = null)
-    val captions = if (preview) Captions(null, null, false) else key(id) { rememberCaptions(id, host) }
+    val captions = key(id) { rememberCaptions(id, host) }
     val current = queue.currentIndex
     val songs = remember(queue) {
         queue.items.map { item ->
@@ -73,43 +97,43 @@ internal fun NowPlayingScreen(actions: StyleActions, modifier: Modifier, preview
             albumId = info?.album?.id, albumName = track.album, isExplicit = info?.explicit,
             localUri = info?.localUri, queueEntryId = slot?.queueEntryId, queueTier = slot?.queueTier ?: QueueTier.CONTEXT)
     }
-    if (!preview) {
-        DisposableEffect(connection, actions, id) {
-            host.actions = actions
-            host.settings.saveOffset = { ms -> connection.database.query { updateLyricsOffset(id, ms) } }
-            host.volume.refresh()
-            NerdStats.onTrackTransition(id)
-            onDispose {
-                host.actions = null
-                host.settings.saveOffset = null
-                host.translations = emptyList()
-                host.readings = emptyList()
-            }
+    DisposableEffect(connection, actions, id) {
+        host.actions = actions
+        host.settings.saveOffset = { ms -> connection.database.query { updateLyricsOffset(id, ms) } }
+        host.volume.refresh()
+        NerdStats.onTrackTransition(id)
+        onDispose {
+            host.actions = null
+            host.settings.saveOffset = null
+            host.translations = emptyList()
+            host.readings = emptyList()
         }
-        LaunchedEffect(id, offset) { host.settings.lyricsOffsetMs.value = -offset }
-        LaunchedEffect(id, facts, format) {
-            val stream = format?.takeIf { it.id == id && facts?.fromModule != true }
-            host.outputFormat.value = OutputFormatUi(facts?.describe(stream).orEmpty())
-            val mime = when (val codec = facts?.codec?.lowercase()) {
-                null -> stream?.mimeType
-                "dolby atmos" -> "audio/eac3-joc"
-                else -> "audio/$codec"
-            }
-            NerdStats.publish(NerdStats.Snapshot(mime, stream?.bitrate?.div(1000),
-                facts?.sampleRate ?: stream?.sampleRate, null, mediaId = id), NerdStats.currentGeneration)
+    }
+    LaunchedEffect(id, offset) { host.settings.lyricsOffsetMs.value = -offset }
+    LaunchedEffect(id, facts, format) {
+        val stream = format?.takeIf { it.id == id && facts?.fromModule != true }
+        host.outputFormat.value = OutputFormatUi(facts?.describe(stream).orEmpty())
+        val mime = when (val codec = facts?.codec?.lowercase()) {
+            null -> stream?.mimeType
+            "dolby atmos" -> "audio/eac3-joc"
+            else -> "audio/$codec"
         }
-        LaunchedEffect(host) {
-            while (true) { host.volume.refresh(); delay(500) }
-        }
-        LaunchedEffect(connection, id, state.isPlaying) {
-            position.seeks++
-            var previous = -1L
-            connection.uiState.progressState.collect { sample ->
-                val now = sample.position.coerceAtLeast(0)
-                if (previous >= 0 && (now < previous - 200 || now > previous + 1500)) position.seeks++
-                position.report(now, isPlaying = state.isPlaying)
-                previous = now
-            }
+        NerdStats.publish(NerdStats.Snapshot(mime, stream?.bitrate?.div(1000),
+            facts?.sampleRate ?: stream?.sampleRate, null, mediaId = id), NerdStats.currentGeneration)
+    }
+    LaunchedEffect(host) {
+        while (true) { host.volume.refresh(); delay(500) }
+    }
+    LaunchedEffect(connection, id, state.isPlaying) {
+        position.seeks++
+        var previous = -1L
+        connection.uiState.progressState.collect { sample ->
+            val now = sample.position.coerceAtLeast(0)
+            if (previous >= 0 && (now < previous - 200 || now > previous + 1500)) position.seeks++
+            // BitChord interpolates the playhead between reports.
+            if (state.isPlaying && previous >= 0 && now - previous in 0L..199L) return@collect
+            position.report(now, isPlaying = state.isPlaying)
+            previous = now
         }
     }
     val latestSong by rememberUpdatedState(song)
@@ -123,8 +147,8 @@ internal fun NowPlayingScreen(actions: StyleActions, modifier: Modifier, preview
     PhoneTheme {
         BoxWithConstraints(modifier) {
             OriginalPlayer(
-                song = song, isPlaying = !preview && state.isPlaying,
-                isLoading = !preview && state.playbackState == Player.STATE_BUFFERING,
+                song = song, isPlaying = state.isPlaying,
+                isLoading = state.playbackState == Player.STATE_BUFFERING,
                 position = position, durationMs = duration, audioVersionSwitching = false,
                 qualityUpgraded = false, queue = songs, queueIndex = current,
                 hasPrevious = state.canSkipPrevious, hasNext = state.canSkipNext,
