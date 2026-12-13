@@ -141,7 +141,11 @@ internal fun NowPlayingScreen(actions: StyleActions, modifier: Modifier, preview
         host.volume.refresh()
         onDispose { app.unregisterReceiver(receiver) }
     }
-    LaunchedEffect(connection, id, state.isPlaying) {
+    // Transport intent remains "play" while buffering. Hold the interpolated
+    // lyric clock until Media3 reports a ready stream again.
+    val advancing = state.isPlaying && state.playbackState == Player.STATE_READY
+    LaunchedEffect(connection, id, state.isPlaying, advancing) {
+        position.advancing = advancing
         position.seeks++
         var previous = -1L
         var lastSeek = position.seeks
@@ -151,7 +155,7 @@ internal fun NowPlayingScreen(actions: StyleActions, modifier: Modifier, preview
             if (!requested && previous >= 0 && (now < previous - 200 || now > previous + 1500)) position.seeks++
             // BitChord interpolates the playhead between reports.
             if (!requested && previous >= 0 && (now == previous ||
-                (state.isPlaying && now - previous in 1L..199L))) return@collect
+                (advancing && now - previous in 1L..199L))) return@collect
             lastSeek = position.seeks
             position.report(now, isPlaying = state.isPlaying)
             previous = now

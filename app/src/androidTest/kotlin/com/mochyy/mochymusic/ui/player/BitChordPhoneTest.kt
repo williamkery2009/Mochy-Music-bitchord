@@ -64,6 +64,16 @@ class BitChordPhoneTest {
         error("Could not press $label")
     }
 
+    private fun awaitMain(description: String, condition: () -> Boolean) {
+        repeat(80) {
+            var satisfied = false
+            instrumentation.runOnMainSync { satisfied = condition() }
+            if (satisfied) return
+            Thread.sleep(100)
+        }
+        error("Timed out waiting for $description")
+    }
+
     @Test fun playerAndQueue() {
         check(android.os.Build.MODEL.contains("sdk", ignoreCase = true) ||
             android.os.Build.HARDWARE in listOf("ranchu", "goldfish"))
@@ -132,15 +142,17 @@ class BitChordPhoneTest {
             }
             Thread.sleep(6000)
             screenshot("player")
-            press("Pause")
-            Thread.sleep(1200)
-            instrumentation.runOnMainSync {
-                check(!connection.player.playWhenReady)
-                connection.player.seekTo(2500L)
+            instrumentation.uiAutomation.executeShellCommand("dumpsys gfxinfo ${context.packageName} reset").let {
+                android.os.ParcelFileDescriptor.AutoCloseInputStream(it).use { stream -> stream.readBytes() }
             }
+            press("Pause")
+            awaitMain("pause intent") { !connection.uiState.transportState.value.isPlaying }
+            screenshot("paused")
+            awaitMain("end of Mochy pause fade") { !connection.player.playWhenReady }
+            instrumentation.runOnMainSync { connection.player.seekTo(2500L) }
+            awaitMain("seek while paused") { connection.player.currentPosition in 2400L..2600L }
             press("Play")
-            Thread.sleep(900)
-            instrumentation.runOnMainSync { check(connection.player.playWhenReady) }
+            awaitMain("resume") { connection.player.isPlaying }
             press("Lyrics")
             Thread.sleep(2200)
             screenshot("lyrics")
@@ -162,6 +174,11 @@ class BitChordPhoneTest {
             instrumentation.runOnMainSync { preview.value = false }
             Thread.sleep(1600)
             instrumentation.runOnMainSync { check(!activity.isFinishing) }
+            instrumentation.uiAutomation.executeShellCommand("dumpsys gfxinfo ${context.packageName} framestats").let {
+                android.os.ParcelFileDescriptor.AutoCloseInputStream(it).use { stream ->
+                    File(context.filesDir, "bc-frames.txt").outputStream().use { out -> stream.copyTo(out) }
+                }
+            }
         } finally {
             instrumentation.runOnMainSync { screen?.finish() }
         }

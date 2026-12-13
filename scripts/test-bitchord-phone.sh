@@ -6,11 +6,11 @@ app=com.mochy.mochymusic.bitchord.debug
 collect() {
     if [[ -n "${observer:-}" ]]; then kill "$observer" || true; fi
     if [[ -n "${logger:-}" ]]; then kill "$logger" || true; fi
-    adb shell dumpsys gfxinfo "$app" framestats > phone-check/frames.txt || true
+    adb exec-out run-as "$app" cat files/bc-frames.txt > phone-check/frames.txt || true
     adb exec-out run-as "$app" cat files/last_crash.txt >phone-check/crash.txt || true
     adb logcat -d "*:W" | tail -2000 > phone-check/errors.txt || true
     adb exec-out screencap -p > phone-check/final.png || true
-    for name in player lyrics immersive queue; do
+    for name in player paused lyrics immersive queue; do
         adb exec-out run-as "$app" cat "files/bc-$name.png" > "phone-check/$name.png" || true
     done
 }
