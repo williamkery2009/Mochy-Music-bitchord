@@ -15,12 +15,12 @@ val hasReleaseSigning = releaseKeystore.exists() && listOf("STORE_PASSWORD", "KE
 
 extensions.configure<ApplicationExtension> {
     namespace = "com.mochyy.mochymusic.pack.spotify"
-    compileSdk = 37
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.mochyy.mochymusic.pack.spotify"
         minSdk = 26
-        targetSdk = 37
+        targetSdk = 36
         versionCode = 3
         versionName = "3.0.0"
     }

@@ -22,6 +22,19 @@ jobs:
           test -x "$SDKMANAGER" || SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' | sort -V | tail -1)"
           "$SDKMANAGER" "platforms;android-36" "ndk;27.0.12077973"
       - uses: gradle/actions/setup-gradle@v4
+      - name: Generate debug.keystore
+        run: |
+          mkdir -p ~/.android
+          keytool -genkey -v \
+            -keystore ~/.android/debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
       - name: Compile and package
         run: |
           chmod +x gradlew
@@ -29,5 +42,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Mochy-BitChord-arm64-debug
-          path: app/build/outputs/apk/arm64/foss/debug/*.apk
+          path: app/build/outputs/apk/arm64Foss/debug/*.apk
           if-no-files-found: error
+      - name: Unit tests
+        run: ./gradlew :app:testArm64FossDebugUnitTest --stacktrace
