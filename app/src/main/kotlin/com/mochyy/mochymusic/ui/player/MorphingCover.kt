@@ -56,6 +56,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
@@ -1490,9 +1491,10 @@ private fun PlayerBackdropCrossfade(
         ) {
             if (ambient != null) {
                 // one for every song: its colours drift to the next song's by themselves, on the player's clock
-                AmbientBackdrop(
+                BitChordMeshBackdrop(
                     colors = ambient,
-                    time = { warpTimeState.floatValue },
+                    trackKey = trackInfo.mediaId,
+                    animate = backdropAnimate,
                     modifier = Modifier.requiredSize(maxWidth, maxHeight),
                 )
             } else if (backgroundStyle != PlayerBackgroundStyle.COVER_GRADIENT) {
@@ -2137,3 +2139,62 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.detectDi
         onDoubleTap(secondUp.position)
     }
 }
+
+/**
+ * Adapted from BitChord's MeshGradient.kt (kushagrasinghx/BitChord, GPL-3.0).
+ * Modified 2026-12-13: use Mochy's existing ambient palette and visibility state.
+ * Original four anchors, drift speeds, radial falloff and scrim retained.
+ */
+@Composable
+private fun BitChordMeshBackdrop(
+    colors: AmbientColors,
+    trackKey: Any?,
+    animate: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val phase = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(trackKey, animate) {
+        if (animate) phase.animateTo(
+            phase.value + 1.2f,
+            animationSpec = tween(8000, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+        )
+    }
+    androidx.compose.foundation.Canvas(
+        modifier = modifier
+            .then(Modifier.fillMaxSize())
+            .then(Modifier.graphicsLayer { scaleX = 1.3f; scaleY = 1.3f; clip = true })
+            .background(Color.Black)
+            .then(Modifier.bitChordMeshBlur()),
+    ) {
+        val anchors = listOf(Offset(0.20f, 0.25f), Offset(0.80f, 0.20f), Offset(0.75f, 0.80f), Offset(0.25f, 0.75f))
+        val speeds = listOf(1f, -0.7f, 0.85f, -1.15f)
+        val drift = phase.value
+        val base = colors.tone(0)
+        drawRect(Color(base.red * 0.4f, base.green * 0.4f, base.blue * 0.4f))
+        for (index in 0..3) {
+            val color = colors.tone(index)
+            val anchor = anchors[index]
+            val center = Offset(
+                (anchor.x + 0.16f * kotlin.math.cos(drift * speeds[index] + index * 1.7f)) * size.width,
+                (anchor.y + 0.16f * kotlin.math.sin(drift * speeds[index] * 0.9f + index * 2.3f)) * size.height,
+            )
+            val radius = size.maxDimension * 0.62f
+            if (radius <= 0f) continue
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colorStops = Array(9) { i ->
+                        val t = i / 8f
+                        val smooth = t * t * t * (t * (t * 6f - 15f) + 10f)
+                        t to color.copy(alpha = 0.85f * (1f - smooth))
+                    },
+                    center = center,
+                    radius = radius,
+                ),
+                radius = radius,
+                center = center,
+            )
+        }
+        drawRect(brush = Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.10f), Color.Black.copy(alpha = 0.38f))))
+    }
+}
+private fun Modifier.bitChordMeshBlur(): Modifier = this.blur(64.dp)
