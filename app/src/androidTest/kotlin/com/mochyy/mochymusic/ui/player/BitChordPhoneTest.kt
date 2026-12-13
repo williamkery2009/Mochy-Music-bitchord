@@ -11,7 +11,9 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
-import androidx.test.core.app.ActivityScenario
+import android.content.Intent
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.mochyy.mochymusic.LocalDatabase
@@ -90,21 +92,32 @@ class BitChordPhoneTest {
             MediaMetadata("local:bc-fixture-$index", title, listOf(MediaMetadata.Artist(null,"Studio Test")),
                 90, thumbnailUrl = art.toURI().toString(), localUri = audio.toURI().toString())
         }
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        // The host draws continuously. Do not block on ActivityScenario's UI idle barrier.
+        context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        var screen: MainActivity? = null
+        try {
             for (attempt in 0 until 100) {
-                if (LinkPlayer.connection != null) break
+                instrumentation.runOnMainSync {
+                    screen = ActivityLifecycleMonitorRegistry.getInstance()
+                        .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().firstOrNull()
+                }
+                if (screen != null && LinkPlayer.connection != null) break
                 Thread.sleep(200)
             }
+            val activity = checkNotNull(screen)
+            android.util.Log.w("BitChordTest", "Activity resumed")
             val connection = checkNotNull(LinkPlayer.connection)
             connection.database.query {
                 for (track in tracks) upsert(LyricsEntity(track.id,
                     "[00:00.00]The evening turns to gold\n[00:08.00]Light over the water\n[00:15.00]The skyline fades away\n[00:23.00]One more night\n[00:28.00]One more song", "LRCLIB"))
             }
             val preview = androidx.compose.runtime.mutableStateOf(true)
-            scenario.onActivity { activity ->
+            instrumentation.runOnMainSync {
+                android.util.Log.w("BitChordTest", "Starting player")
                 connection.player.setMediaItems(tracks.map { it.toMediaItem() })
                 connection.player.prepare()
                 connection.player.play()
+                activity.setContentView(android.widget.FrameLayout(activity))
                 activity.setContent {
                     CompositionLocalProvider(LocalPlayerConnection provides connection,
                         LocalDatabase provides connection.database) {
@@ -113,7 +126,10 @@ class BitChordPhoneTest {
                 }
             }
             Thread.sleep(1800)
-            scenario.onActivity { preview.value = false }
+            instrumentation.runOnMainSync {
+                android.util.Log.w("BitChordTest", "Selecting BitChord")
+                preview.value = false
+            }
             Thread.sleep(6000)
             screenshot("player")
             press("Lyrics")
@@ -126,7 +142,9 @@ class BitChordPhoneTest {
             press("Up next")
             Thread.sleep(2200)
             screenshot("queue")
-            scenario.onActivity { connection.player.pause() }
+            instrumentation.runOnMainSync { connection.player.pause() }
+        } finally {
+            instrumentation.runOnMainSync { screen?.finish() }
         }
     }
 }
