@@ -6,14 +6,11 @@ import com.mochyy.mochymusic.lyrics.LyricsEntry
 import com.mochyy.mochymusic.lyrics.WordTimestamp
 
 class LyricsTimingTest {
-    @Test fun seekForwardAndBack() {
-        val times = longArrayOf(1200, 3000, 3000, 5300)
-        assertEquals(-1, activeIndex(longArrayOf(), 0))
-        assertEquals(-1, activeIndex(times, 1199))
-        assertEquals(0, activeIndex(times, 1200))
-        assertEquals(2, activeIndex(times, 3000))
-        assertEquals(3, activeIndex(times, 9000))
-        assertEquals(0, activeIndex(times, 2999))
+    @Test fun backingLinesKeepTheirTiming() {
+        val lines = adaptLines(listOf(LyricsEntry(1600, "answer", isBackground = true), LyricsEntry(1200, "lead")))
+        assertEquals(1, lines.size)
+        assertEquals(1200L, lines.single().timeMs)
+        assertEquals(1600L, lines.single().background?.timeMs)
     }
 
     @Test fun onlyUseMeasuredWords() {

@@ -32,7 +32,7 @@ extensions.configure<ApplicationExtension> {
     defaultConfig {
         // a new id since 10.0.0's own key, so it installs next to the old debug-key mochy and people can still back that one up
         applicationId = "com.mochy.mochymusic.bitchord"
-        minSdk = 24
+        minSdk = 26
         targetSdk = 36
         versionCode = 82
         versionName = "10.2.2 build#1322"
@@ -414,6 +414,11 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
 }
 
 dependencies {
+    // BitChord phone UI and model AARs built by scripts/bitchord-ui.sh
+    implementation(files(rootProject.file("build/bitchord-ui/shared-release.aar"), rootProject.file("build/bitchord-ui/sharedUi-release.aar")))
+    implementation("org.jetbrains.compose.components:components-resources:1.10.3")
+    implementation("dev.chrisbanes.haze:haze:1.3.1")
+    implementation("dev.chrisbanes.haze:haze-materials:1.3.1")
     implementation(libs.guava)
     implementation(libs.coroutines.guava)
     implementation(libs.concurrent.futures)

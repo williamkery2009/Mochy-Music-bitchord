@@ -735,6 +735,12 @@ private fun PlayerSheet(
 
         // vertical swipes on the expanded player come here before the sheet, up around the controls pulls the card's page, down from the seek bar pushes it back, and only the top strip or flat cover closes the player
         val screenHeightPx = with(density) { screenHeight.toPx() }
+        val bitDock = remember(state, density, state.collapsedBound, state.expandedBound) {
+            com.music.bitchord.ui.player.PlayerDock().apply {
+                sheetTravel = with(density) { (state.expandedBound - state.collapsedBound).toPx() }
+                sheetOffset = { (1f - state.progress.coerceIn(0f, 1f)) * sheetTravel }
+            }
+        }.takeIf { playerStyle == PlayerStyle.BITCHORD }
         val currentPlayerStyle by androidx.compose.runtime.rememberUpdatedState(playerStyle)
         val currentLandscapeFlagship by androidx.compose.runtime.rememberUpdatedState(landscapeFlagship)
         val currentCardShown by androidx.compose.runtime.rememberUpdatedState(showDeck)
@@ -968,6 +974,7 @@ private fun PlayerSheet(
             pureBlack = pureBlack,
             sharedContent = {
                 MorphingCover(
+                    bitDock = bitDock,
                     progressProvider = progressProvider,
                     horizontalOffsetProvider = horizontalOffsetProvider,
                     trackInfo = trackInfo,
@@ -1034,7 +1041,7 @@ private fun PlayerSheet(
                         .layout { measurable, constraints ->
                             val placeable = measurable.measure(constraints)
                             layout(placeable.width, placeable.height) {
-                                if (state.progress > StyleHiddenBelow) placeable.place(0, 0)
+                                if (state.progress > (if (bitDock != null) 0f else StyleHiddenBelow)) placeable.place(0, 0)
                             }
                         }
                         // the full video mode is turned sideways with its own pull to close, so a sideways swipe on it mustn't close the player and the bedside closes itself
@@ -1066,6 +1073,7 @@ private fun PlayerSheet(
                         },
                 ) {
                     androidx.compose.runtime.CompositionLocalProvider(
+                        com.music.bitchord.ui.player.LocalPlayerDock provides bitDock,
                         com.mochyy.mochymusic.ui.player.styles.LocalStyleInteractive provides styleInteractive,
                         com.mochyy.mochymusic.ui.player.styles.LocalStyleCovered provides styleCoveredNow,
                         com.mochyy.mochymusic.ui.player.styles.LocalModuleEditor provides moduleEditor,

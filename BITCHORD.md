@@ -1,13 +1,20 @@
-# BitChord for Mochy
+# BitChord 1.10.1 in Mochy Music
 
-Open the full player and long-press its background to open the player selector. Pick BitChord. Pick Flagship to return to Mochy. Tap the cover for lyrics. The lower half of the lyrics brings the controls back after five seconds of inactivity. The queue button keeps the transport on screen. Tap the format badge for stream information.
+This fork of [Mochy Music by realidkroo](https://github.com/realidkroo/Mochy-Music) uses the [original sharedUi from BitChord by kushagrasinghx](https://github.com/kushagrasinghx/BitChord/tree/06b658585891248bb7dafa117000b22540a96673/sharedUi) under GPL-3.0. See LICENSE and upstream credits. Adapted 2026-12-13. Upstream assets retain their respective notices.
 
-## Source and changes
+Open the full player, long-press the background and select BitChord. Select Flagship to return. The original NowPlayingScreen, PlayerControls, PlayerLyrics, PlayerQueue, PlayerDock, artwork renderers, motion and controls timer come from the pinned source. The adapter supplies Mochy playback and its providers, downloads, metadata, volume and lyric timing. Animated canvas and BitChord network services are disabled. Output selection, source selection, overflow actions and some queue operations open Mochy sheets. BitChord's standalone party, account, bulk selection and cast services are not integrated. The host uses sharedUi's fallback frost for menus. Identical rendering and gesture behavior require device comparison.
 
-Adapted on 2026-12-13 from [kushagrasinghx/BitChord](https://github.com/kushagrasinghx/BitChord) under GPL-3.0. See LICENSE. The bc_ic_ vectors come from sharedUi commonMain. The Kotlin adaptations are in ui/player/bitchord. MeshGradient includes the Android palette and FadeCurve code. The port includes LyricLine, the swept text drawing code from PlayerLyrics, PlayerChrome, ExpandedPlayPauseMotion and PlayerSkipMotion. ThinSlider omits BitChord Automix. LyricsControlsGesture handles taps over the list. NowPlayingScreen adapts the phone layout and PlayerControls. SyncedLyricsPanel uses the PlayerLyrics falloff and backing typography with Mochy timestamps, translations, and Media3 playback.
+## Building
 
-The fork uses static covers, Mochy queue and output services, and Android system music volume. It does not port BitChord group listening, its full live glass compositor, or all dock and karaoke animation paths. The debug workflow generates a fresh test key per run. Installing over a different debug signature requires removing the previous fork first, which deletes its local data. The official app has its own ID.
+Use JDK 21, Android SDK 36, NDK 27.0.12077973 and an Android 8 or later device. Run from the repository root.
 
-## Device checks still needed
+```sh
+bash scripts/bitchord-ui.sh
+bash gradlew :app:compileArm64FossDebugKotlin :app:assembleArm64FossDebug :app:testArm64FossDebugUnitTest
+```
 
-Test on ARM64 with a local file and a streaming provider. Verify pause, seek, previous and next, queue reorder, output selection, volume keys, artwork changes and missing artwork. Check plain, LRC, timed words, backing lines, offset, source selection, tap to seek, scroll and auto-hide. Rotate in each page and switch back to Flagship. Verify the official app remains installed and confirm deep-link routing in the Android chooser.
+The first command fetches the pinned source, builds upstream sharedUi with its Gradle wrapper and generates two local AARs. Repeat after cleaning build outputs. The preparation script selects just the models required by the UI, inlines a library shelf label, and provides the phone theme and fonts. No upstream app, playback engine or login is bundled. Both debug workflows run this step. CI generates a fresh debug key. Back up data before removing any previous debug build with a different signature. Official Mochy uses a separate ID.
+
+## Device checks pending
+
+Compare the same track and timestamps at identical display density, insets and font size on both apps. Include play and pause, full-bleed art, art changes, missing art, timed and plain lyrics, controls after five seconds, tap-to-seek, queue, volume, rotation, minimize, provider changes and switching back to Flagship.

@@ -385,6 +385,7 @@ private fun Modifier.morphLayout(
 
 @Composable
 fun MorphingCover(
+    bitDock: com.music.bitchord.ui.player.PlayerDock? = null,
     progressProvider: () -> Float,
     horizontalOffsetProvider: () -> Float,
     trackInfo: TrackInfo,
@@ -684,6 +685,15 @@ fun MorphingCover(
             .glassRoot(glassState, isActive = { !alternateStyle && progressProvider() > 0.001f && (!editMode || glassActiveInEdit()) })
     ) {
 
+        // Register the stationary mini-art destination, independently of the travelling sheet.
+        if (bitDock != null) {
+            Box(Modifier.requiredSize(endpoints.miniArtWidth, endpoints.miniArtHeight)
+                .graphicsLayer {
+                    translationX = endpointsPx.miniArtXPx
+                    translationY = endpointsPx.miniArtYPx + bitDock.sheetTravel * progressProvider()
+                }
+                .onGloballyPositioned { bitDock.reportMiniArt(it, ThumbnailCornerRadius) })
+        }
         SheetPillGlass(
             progressProvider = progressProvider,
             endpointsPx = endpointsPx,
@@ -827,7 +837,7 @@ fun MorphingCover(
                     .then(studioArtModifier)
                     .graphicsLayer {
                         val p = progressProvider()
-                        if (alternateStyle) alpha = (1f - p / 0.4f).coerceIn(0f, 1f)
+                        if (alternateStyle) alpha = if (bitDock?.coversMiniArt == true) 0f else (1f - p / 0.4f).coerceIn(0f, 1f)
 
                         scaleX = animatedPauseScale
                         scaleY = animatedPauseScale
