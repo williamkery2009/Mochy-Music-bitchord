@@ -1,3 +1,11 @@
+# Resonance Personal for Android
+
+[User guide and build instructions](resonance/PERSONAL.md) | [Development notes](resonance/README.md) | [Android builds](https://github.com/williamkery2009/Mochy-Music-bitchord/actions/workflows/resonance.yml?query=branch%3Aresonance-personal)
+
+This branch combines the [BitChord](https://github.com/kushagrasinghx/BitChord) interface and original logo with audio work adapted from [Mochy Music](https://github.com/realidkroo/Mochy-Music). Resonance adds a listening-based Home feed, tuned AutoMix transitions, per-provider Force Play and native headphone surround. See the guide for feature limits and contributor credits.
+
+## Original Mochy Music documentation
+
 <img width="1799" height="927" alt="Frame 420" src="https://github.com/user-attachments/assets/27c15815-ac02-4785-99b8-9dc9d7ffd4a2" />
 
 <div align="center">

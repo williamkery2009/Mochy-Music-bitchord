@@ -1,0 +1,917 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 82dcd8e..0192a35 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -86,13 +86,13 @@ android {
+     }
+ 
+     defaultConfig {
+-        applicationId = "app.williamkery.resonance.prism"
++        applicationId = "app.williamkery.resonance.personal"
+         // 26 keeps reach wide; real-time blur (RenderEffect) kicks in on API 31+,
+         // Haze falls back to a translucent scrim below that.
+         minSdk = 26
+         targetSdk = 36
+         versionCode = rootProject.extra["bitchordVersionCode"] as Int
+-        versionName = "0.9.0-prism"
++        versionName = "0.10.0-personal"
+ 
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+ 
+diff --git a/app/src/main/java/com/music/bitchord/MainActivity.kt b/app/src/main/java/com/music/bitchord/MainActivity.kt
+index 3099dff..2f12a05 100644
+--- a/app/src/main/java/com/music/bitchord/MainActivity.kt
++++ b/app/src/main/java/com/music/bitchord/MainActivity.kt
+@@ -3589,6 +3589,7 @@ private fun BitChordApp(
+                             )
+                         } else when ((destination as? AppDestination.Tab)?.index ?: selectedTab) {
+                             TAB_HOME -> HomeScreen(
++                                onFindMusic = { selectedTab = TAB_SEARCH },
+                                 state = visibleHomeState,
+                                 listState = homeListState,
+                                 currentSong = player.song,
+diff --git a/app/src/main/java/com/music/bitchord/data/stats/ListeningStats.kt b/app/src/main/java/com/music/bitchord/data/stats/ListeningStats.kt
+index 31b63cc..66f1edb 100644
+--- a/app/src/main/java/com/music/bitchord/data/stats/ListeningStats.kt
++++ b/app/src/main/java/com/music/bitchord/data/stats/ListeningStats.kt
+@@ -133,6 +133,8 @@ object ListeningStats {
+      * watching the track rather than here — see [ListeningRecorder], which holds
+      * the same threshold the scrobbler uses.
+      */
++    val tasteRevision = MutableStateFlow(0L)
++
+     fun record(song: Song, playedMs: Long, countsAsPlay: Boolean) {
+         if (!ready) return
+         if (playedMs <= 0 && !countsAsPlay) return
+@@ -153,7 +155,9 @@ object ListeningStats {
+                     art = song.thumbnailUrl,
+                 )
+             }
++            val firstListen = track.ms < 30_000L && track.ms + playedMs >= 30_000L
+             track.ms += playedMs
++            if (firstListen || countsAsPlay) tasteRevision.value++
+             track.last = now
+             // Filled in as it becomes known: a track queued from search reaches
+             // the player with no album, and the lookup that finds one lands
+diff --git a/app/src/main/java/com/music/bitchord/playback/CrossfadeController.kt b/app/src/main/java/com/music/bitchord/playback/CrossfadeController.kt
+index 44d932c..3f9a16d 100644
+--- a/app/src/main/java/com/music/bitchord/playback/CrossfadeController.kt
++++ b/app/src/main/java/com/music/bitchord/playback/CrossfadeController.kt
+@@ -4010,7 +4010,7 @@ class CrossfadeController(
+          * Once real analysis lands, the overlap is sized from tempo and
+          * structure instead and this is never read.
+          */
+-        const val DEFAULT_SMART_FALLBACK_SECONDS = 6.0
++        const val DEFAULT_SMART_FALLBACK_SECONDS = 4.0
+ 
+         /** Ramp used when a fade is interrupted. */
+         const val BAIL_MS = 120L
+diff --git a/app/src/main/java/com/music/bitchord/ui/MainViewModel.kt b/app/src/main/java/com/music/bitchord/ui/MainViewModel.kt
+index b55faa1..d65af41 100644
+--- a/app/src/main/java/com/music/bitchord/ui/MainViewModel.kt
++++ b/app/src/main/java/com/music/bitchord/ui/MainViewModel.kt
+@@ -171,6 +171,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
+     private val _topPicksLoading = MutableStateFlow(false)
+     val topPicksLoading: StateFlow<Boolean> = _topPicksLoading.asStateFlow()
+     private var topPicksJob: Job? = null
++    private var personalArtists = emptySet<String>()
+ 
+     private val _explore = MutableStateFlow<UiState<List<MoodGenreSection>>>(UiState.Loading)
+     val explore: StateFlow<UiState<List<MoodGenreSection>>> = _explore.asStateFlow()
+@@ -1600,6 +1601,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
+             // drop(1): the current value is just the count so far, not a play.
+             PlaybackTracker.registeredPlays.drop(1).collect { homeStale = true }
+         }
++        viewModelScope.launch {
++            ListeningStats.tasteRevision.drop(1).collect {
++                homeStale = true
++                if ((_home.value as? UiState.Success)?.data?.isEmpty() == true) refreshHomeRecents()
++            }
++        }
++        viewModelScope.launch {
++            likeStatuses.drop(1).collect {
++                homeStale = true
++                if (it.isNotEmpty() && (_home.value as? UiState.Success)?.data?.isEmpty() == true) refreshHomeRecents()
++            }
++        }
+         viewModelScope.launch {
+             BoundedContextRequests.snapshot.collect { snapshot ->
+                 snapshot?.let(::applyBoundedContextSnapshot)
+@@ -1663,22 +1676,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
+         if (_home.value is UiState.Success) refreshHomeRecents()
+     }
+ 
+-    /**
+-     * Re-fetches only the Recents shelf, swapping it in place. The rest of
+-     * Home stays exactly as it was, so a shelf someone was eyeing doesn't
+-     * vanish because a track started playing.
+-     */
+     private fun refreshHomeRecents() {
+-        if (!_signedIn.value) return
+-        val identity = listenerKey()
+-        val generation = homeLoadGeneration.get()
+-        viewModelScope.launch {
+-            YtMusicRepository.homeRecentlyPlayed().onSuccess { shelf ->
+-                // A full load that started meanwhile fetches Recents itself.
+-                if (!isCurrentHomeLoad(identity, generation)) return@onSuccess
+-                shelf?.let { publishHomeShelves(listOf(it), prepend = true) }
+-            }
+-        }
++        viewModelScope.launch { refreshHome(listenerKey()) }
+     }
+ 
+     private fun loadAccount() {
+@@ -1861,61 +1860,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
+ 
+     fun loadHome() {
+         val identity = listenerKey()
+-        val generation = homeLoadGeneration.incrementAndGet()
+         _home.value = UiState.Loading
+-        homeContinuation = null
+-        homeSeenTitles.clear()
+-        _homeLoadingMore.value = false
+-        _homeRecentlyPlayedLoading.value = _signedIn.value
+-        // The core feed plus one browse per supplement. Recently played is left
+-        // out: it has its own skeleton at the head of the page rather than the
+-        // one at the tail.
+-        _homePendingShelves.value = 1 + YtMusicRepository.HOME_SUPPLEMENT_BROWSE_IDS.size
+-        loadTopPicks(identity, rebuild = false)
+-        viewModelScope.launch {
+-            launch {
+-                try {
+-                    YtMusicRepository.home()
+-                        .onSuccess { feed ->
+-                            if (!isCurrentHomeLoad(identity, generation)) return@onSuccess
+-                            homeContinuation = feed.continuation
+-                            publishHomeShelves(feed.shelves)
+-                        }
+-                        .onFailure { failure ->
+-                            if (isCurrentHomeLoad(identity, generation) && _home.value !is UiState.Success) {
+-                                _home.value = UiState.Error(failure.friendly())
+-                            }
+-                        }
+-                } finally {
+-                    homeShelfRequestSettled(identity, generation)
+-                }
+-            }
+-            if (_signedIn.value) {
+-                launch {
+-                    YtMusicRepository.homeRecentlyPlayed()
+-                        .onSuccess { shelf ->
+-                            if (isCurrentHomeLoad(identity, generation)) {
+-                                _homeRecentlyPlayedLoading.value = false
+-                                shelf?.let { publishHomeShelves(listOf(it), prepend = true) }
+-                            }
+-                        }
+-                        .onFailure {
+-                            if (isCurrentHomeLoad(identity, generation)) _homeRecentlyPlayedLoading.value = false
+-                        }
+-                }
+-            }
+-            YtMusicRepository.HOME_SUPPLEMENT_BROWSE_IDS.forEach { browseId ->
+-                launch {
+-                    try {
+-                        YtMusicRepository.homeSupplement(browseId).onSuccess { shelves ->
+-                            if (isCurrentHomeLoad(identity, generation)) publishHomeShelves(shelves)
+-                        }
+-                    } finally {
+-                        homeShelfRequestSettled(identity, generation)
+-                    }
+-                }
+-            }
+-        }
++        topPicksJob?.cancel()
++        _topPicks.value = null
++        personalArtists = emptySet()
++        viewModelScope.launch { refreshHome(identity) }
+     }
+ 
+     /**
+@@ -1925,6 +1874,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
+      * last row stays up, so Home never waits on it; within the hour an open
+      * makes no requests for it at all. [rebuild] builds one regardless.
+      */
++    private fun relevantPick(pick: TopPick): Boolean =
++        pick.artistName.orEmpty().trim().lowercase(Locale.ROOT) in personalArtists &&
++            PersonalHome.allowedText(pick.title + " " + pick.subtitle)
++
+     private fun loadTopPicks(identity: String?, rebuild: Boolean) {
+         topPicksJob?.cancel()
+         val file = File(getApplication<Application>().filesDir, TOP_PICKS_FILE)
+@@ -1935,7 +1888,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
+             }?.takeIf { it.listener == identity && it.picks.isNotEmpty() }
+             stored?.let { AppleArtistPhotos.seed(it.photos) }
+             if (stored != null) {
+-                _topPicks.value = stored.picks
++                _topPicks.value = stored.picks.filter(::relevantPick)
+                 topPicksSlotShown = stored.day
+             } else if (!rebuild) {
+                 _topPicks.value = null
+@@ -1945,7 +1898,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
+                 return@launch
+             }
+             _topPicksLoading.value = _topPicks.value == null
+-            val picks = buildTopPicks()?.takeIf { it.isNotEmpty() }
++            val picks = buildTopPicks()?.filter(::relevantPick)?.takeIf { it.isNotEmpty() }
+             if (identity != listenerKey()) return@launch
+             _topPicksLoading.value = false
+             if (picks == null) {
+@@ -1986,7 +1939,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
+         val shelves = withTimeoutOrNull(8_000L) { _home.first { it !is UiState.Loading } }
+             .let { (it as? UiState.Success)?.data.orEmpty() }
+         return try {
+-            TopPicks.build(shelves, localTaste())
++            TopPicks.build(shelves, localTaste(), personalOnly = true)
+         } catch (e: CancellationException) {
+             throw e
+         } catch (e: Exception) {
+@@ -2006,81 +1959,64 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
+         )
+     }
+ 
+-    /**
+-     * One of the parallel first-page requests has finished. Ignored once a newer
+-     * load has taken over, which has already reset the count for its own fan-out.
+-     */
+-    private fun homeShelfRequestSettled(identity: String?, generation: Long) {
+-        if (!isCurrentHomeLoad(identity, generation)) return
+-        _homePendingShelves.value = (_homePendingShelves.value - 1).coerceAtLeast(0)
+-    }
+-
+-    private fun isCurrentHomeLoad(identity: String?, generation: Long) =
+-        identity == listenerKey() && generation == homeLoadGeneration.get()
+-
+-    private fun publishHomeShelves(shelves: List<HomeShelf>, prepend: Boolean = false) {
+-        val existing = (_home.value as? UiState.Success)?.data.orEmpty()
+-        if (prepend) {
+-            // YouTube's core home can also contain a stale "Recently played"
+-            // shelf. The dedicated history endpoint wins and replaces it.
+-            val replacing = shelves.map { it.title.lowercase(Locale.ROOT) }.toSet()
+-            homeSeenTitles.addAll(replacing)
+-            _home.value = UiState.Success(shelves + existing.filterNot {
+-                it.title.lowercase(Locale.ROOT) in replacing
+-            })
+-            return
+-        }
+-        val added = shelves.withoutRepeatsOf(existing)
+-            .filter { homeSeenTitles.add(it.title.lowercase(Locale.ROOT)) }
+-        if (added.isNotEmpty()) _home.value = UiState.Success(existing + added)
+-    }
+-
+-    /** Refreshes the core feed without blanking the current Play page first. */
++    // Personal shelves only. Local plays render before the optional discovery requests.
+     private suspend fun refreshHome(identity: String?) = coroutineScope {
+-        val recent = if (_signedIn.value) async { YtMusicRepository.homeRecentlyPlayed() } else null
+-        // Top Picks keeps to its hour; a pull refreshes the feed, not the
+-        // picks, unless the hour has already turned over.
+-        if (topPicksJob?.isActive != true) loadTopPicks(identity, rebuild = false)
+-        YtMusicRepository.home().onSuccess { feed ->
+-            if (identity != listenerKey()) return@onSuccess
+-            homeContinuation = feed.continuation
+-            homeSeenTitles.clear()
+-            val shelves = feed.shelves.withoutRepeatsOf(emptyList())
+-                .filter { homeSeenTitles.add(it.title.lowercase(Locale.ROOT)) }
+-            if (shelves.isNotEmpty()) _home.value = UiState.Success(shelves)
+-        }
+-        recent?.await()?.onSuccess { shelf ->
+-            if (identity == listenerKey()) shelf?.let { publishHomeShelves(listOf(it), prepend = true) }
+-        }
+-    }
+-
+-    /**
+-     * Called as the Home list nears its end. A no-op while a page is already
+-     * in flight, once the feed is exhausted, or before the first page has
+-     * loaded — [homeContinuation] covers all three by construction.
+-     */
+-    fun loadMoreHome() {
+-        val token = homeContinuation ?: return
+-        if (_homeLoadingMore.value) return
+-        val identity = listenerKey()
+-        _homeLoadingMore.value = true
+-        viewModelScope.launch {
+-            YtMusicRepository.moreHome(token).onSuccess { feed ->
+-                if (identity == listenerKey()) {
+-                    val existing = (_home.value as? UiState.Success)?.data ?: emptyList()
+-                    val added = feed.shelves.withoutRepeatsOf(existing)
+-                        .filter { homeSeenTitles.add(it.title.lowercase(Locale.ROOT)) }
+-                    // A page with nothing new signals the feed has looped back on
+-                    // itself rather than run dry with a token still attached —
+-                    // treat it the same as exhausted so scrolling can't spin here.
+-                    homeContinuation = feed.continuation.takeIf { added.isNotEmpty() }
+-                    if (added.isNotEmpty()) _home.value = UiState.Success(existing + added)
++        val generation = homeLoadGeneration.incrementAndGet()
++        fun current() = identity == listenerKey() && generation == homeLoadGeneration.get()
++        _homePendingShelves.value = 1
++        try {
++            val history = async {
++                if (!_signedIn.value) emptyList<Song>() else withTimeoutOrNull(6_000L) {
++                    YtMusicRepository.recentHistory().getOrNull()
++                }.orEmpty()
++            }
++            val replay = try {
++                ListeningStats.summary(ReplayPeriod.ALL_TIME).songs
++                    .filter { it.plays > 0 || it.ms >= 30_000L }.map { it.song }
++            } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList<Song>() }
++            if (!current()) return@coroutineScope
++            fun blocked() = likeStatuses.value.filterValues { it == LikeStatus.DISLIKE }.keys
++            val local = PersonalHome.profile(replay, blocked())
++            if (local.isNotEmpty() && _home.value !is UiState.Success) {
++                _home.value = UiState.Success(PersonalHome.shelves(local, emptyList(), blocked(), YtMusicRepository.RECENT_TITLE))
++            }
++            val recent = history.await()
++            if (!current()) return@coroutineScope
++            val liked = (_library.value as? UiState.Success)?.data?.likedSongs.orEmpty()
++            val inputs = replay.take(8) + recent.take(24) + liked.take(16) + replay
++            val taste = PersonalHome.profile(inputs, blocked())
++            val base = PersonalHome.shelves(taste, emptyList(), blocked(), YtMusicRepository.RECENT_TITLE)
++            if (_home.value !is UiState.Success || taste.isEmpty()) _home.value = UiState.Success(base)
++            val artists = taste.map { it.artist.trim().lowercase(Locale.ROOT) }.toSet()
++            val changed = personalArtists != artists
++            personalArtists = artists
++            if (taste.isNotEmpty()) loadTopPicks(identity, rebuild = changed)
++            else {
++                topPicksJob?.cancel()
++                _topPicks.value = emptyList()
++                _topPicksLoading.value = false
++            }
++            val requests = PersonalHome.seeds(taste).map { seed ->
++                async {
++                    withTimeoutOrNull(8_000L) {
++                        com.music.bitchord.playback.youtubeSeedFor(seed)?.let { YtMusicRepository.radio(it).getOrNull() }
++                    }.orEmpty()
+                 }
+             }
+-            if (identity == listenerKey()) _homeLoadingMore.value = false
++            val radios = requests.map { it.await() }
++            if (current()) {
++                val excluded = blocked()
++                _home.value = UiState.Success(PersonalHome.shelves(
++                    PersonalHome.profile(inputs, excluded), radios, excluded, YtMusicRepository.RECENT_TITLE))
++            }
++        } finally {
++            if (current()) _homePendingShelves.value = 0
+         }
+     }
+ 
++    // Server continuations contain the regional feed.
++    fun loadMoreHome() = Unit
++
+     fun loadLibrary() {
+         if (!_signedIn.value) return
+         val identity = listenerKey()
+@@ -2746,7 +2682,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
+ 
+     companion object {
+         /** Today's Top Picks row, kept so the next launch paints it before any request. */
+-        private const val TOP_PICKS_FILE = "top_picks_v4.json"
++        private const val TOP_PICKS_FILE = "personal_picks_v1.json"
+ 
+         /** Per-addon budget for the Addons search tab; a slow addon is left out, not waited on. */
+         private const val ADDON_SEARCH_TIMEOUT_MS = 12_000L
+diff --git a/app/src/main/java/com/music/bitchord/ui/PersonalHome.kt b/app/src/main/java/com/music/bitchord/ui/PersonalHome.kt
+new file mode 100644
+index 0000000..7d0cc43
+--- /dev/null
++++ b/app/src/main/java/com/music/bitchord/ui/PersonalHome.kt
+@@ -0,0 +1,59 @@
++package com.music.bitchord.ui
++
++import com.music.bitchord.data.model.*
++import java.util.Locale
++
++/** Keep Home tied to evidence of listening. Never infer taste from country or UI locale. */
++internal object PersonalHome {
++    private val spaces = Regex("\\s+")
++    private val languageTag = Regex(
++        """\b(hindi|telugu|tamil|malayalam|kannada|punjabi|bengali|bhojpuri|marathi|gujarati|odia|assamese|bollywood|tollywood|kollywood|sandalwood|mollywood|haryanvi|rajasthani|urdu)\b""",
++        RegexOption.IGNORE_CASE
++    )
++    private fun String.key() = trim().lowercase(Locale.ROOT).replace(spaces, " ")
++    private fun Song.key() = artist.key() to title.key()
++    fun allowedText(text: String) = !languageTag.containsMatchIn(text) &&
++        text.none { it in '\u0900'..'\u0dff' }
++
++    fun accepts(song: Song): Boolean {
++        if (song.videoId.isBlank() || song.title.isBlank() || song.artist.isBlank()) return false
++        val text = listOfNotNull(song.title, song.artist, song.albumName).joinToString(" ")
++        return allowedText(text)
++    }
++
++    fun profile(inputs: List<Song>, blocked: Set<String>): List<Song> =
++        inputs.filter { it.videoId !in blocked && accepts(it) && it.artist.key() != "unknown artist" }
++            .distinctBy { it.videoId }.distinctBy { it.key() }.take(80)
++
++    fun seeds(taste: List<Song>) = taste.filter { !it.isVideo && (it.videoId.matches(RegexId) ||
++        com.music.bitchord.data.sources.SourceRegistry.parseTrackKey(it.videoId) != null) }
++        .distinctBy { it.artist.key() }.take(3)
++    private val RegexId = Regex("[a-zA-Z0-9_-]{11}")
++
++    fun shelves(taste: List<Song>, radios: List<List<Song>>, blocked: Set<String>,
++                recentTitle: String): List<HomeShelf> {
++        val artists = taste.map { it.artist.key() }.toSet()
++        val seen = taste.map { it.key() }.toMutableSet()
++        val ids = taste.map { it.videoId }.toMutableSet()
++        val votes = mutableMapOf<String, Int>()
++        for (radio in radios) {
++            radio.filter { accepts(it) && !it.isVideo && it.videoId !in blocked }
++                .map { it.artist.key() }.distinct().forEach { votes[it] = (votes[it] ?: 0) + 1 }
++        }
++        val picks = radios.flatten().filter {
++            !it.isVideo && accepts(it) && it.videoId !in blocked &&
++                (it.artist.key() in artists || (votes[it.artist.key()] ?: 0) >= 2) &&
++                ids.add(it.videoId) && seen.add(it.key())
++        }
++        val groups = picks.groupBy { it.artist.key() }
++        val rotated = (0..3).flatMap { i -> groups.values.mapNotNull { it.getOrNull(i) } }
++        fun row(name: String, tracks: List<Song>) = HomeShelf(name, tracks.take(16).map {
++            ShelfItem(it.title, it.artist, it.thumbnailUrl, it.videoId, null, it.isVideo)
++        }, layout = ShelfLayout.LIST)
++        return listOf(
++            row("More from your artists", rotated.filter { it.artist.key() in artists }),
++            row("New artists for you", rotated.filter { it.artist.key() !in artists }),
++            row(recentTitle, taste),
++        ).filter { it.items.isNotEmpty() }
++    }
++}
+diff --git a/app/src/main/java/com/music/bitchord/ui/onboarding/OnboardingScreen.kt b/app/src/main/java/com/music/bitchord/ui/onboarding/OnboardingScreen.kt
+index 05dd319..d168440 100644
+--- a/app/src/main/java/com/music/bitchord/ui/onboarding/OnboardingScreen.kt
++++ b/app/src/main/java/com/music/bitchord/ui/onboarding/OnboardingScreen.kt
+@@ -222,9 +222,9 @@ private fun ColumnScope.NamePage(
+     // gap below the heading contracts on a normal portrait display.
+     Spacer(Modifier.height(42.dp))
+     Image(
+-        painter = androidx.compose.ui.res.painterResource(R.drawable.resonance_mark),
++        painter = painterResource(Res.drawable.ic_logo),
+         contentDescription = null,
+-        modifier = Modifier.size(34.dp),
++        modifier = Modifier.size(width = 46.dp, height = 30.dp),
+     )
+     Spacer(Modifier.height(18.dp))
+     Title(stringResource(R.string.onboarding_title))
+diff --git a/app/src/main/res/mipmap-anydpi/ic_launcher.xml b/app/src/main/res/mipmap-anydpi/ic_launcher.xml
+index d957361..6f3b755 100644
+--- a/app/src/main/res/mipmap-anydpi/ic_launcher.xml
++++ b/app/src/main/res/mipmap-anydpi/ic_launcher.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+-    <background android:drawable="@drawable/resonance_sky" />
+-    <foreground android:drawable="@drawable/resonance_launcher" />
+-    <monochrome android:drawable="@drawable/resonance_mono" />
++    <background android:drawable="@drawable/ic_launcher_background" />
++    <foreground android:drawable="@drawable/ic_launcher_foreground" />
++    <monochrome android:drawable="@drawable/ic_launcher_foreground" />
+ </adaptive-icon>
+\ No newline at end of file
+diff --git a/app/src/main/res/mipmap-anydpi/ic_launcher_round.xml b/app/src/main/res/mipmap-anydpi/ic_launcher_round.xml
+index d957361..6f3b755 100644
+--- a/app/src/main/res/mipmap-anydpi/ic_launcher_round.xml
++++ b/app/src/main/res/mipmap-anydpi/ic_launcher_round.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+-    <background android:drawable="@drawable/resonance_sky" />
+-    <foreground android:drawable="@drawable/resonance_launcher" />
+-    <monochrome android:drawable="@drawable/resonance_mono" />
++    <background android:drawable="@drawable/ic_launcher_background" />
++    <foreground android:drawable="@drawable/ic_launcher_foreground" />
++    <monochrome android:drawable="@drawable/ic_launcher_foreground" />
+ </adaptive-icon>
+\ No newline at end of file
+diff --git a/app/src/main/res/mipmap-anydpi/ic_monochrome.xml b/app/src/main/res/mipmap-anydpi/ic_monochrome.xml
+index e888a93..767faa5 100644
+--- a/app/src/main/res/mipmap-anydpi/ic_monochrome.xml
++++ b/app/src/main/res/mipmap-anydpi/ic_monochrome.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+     <background android:drawable="@drawable/ic_monochrome_background" />
+-    <foreground android:drawable="@drawable/resonance_mono" />
+-    <monochrome android:drawable="@drawable/resonance_mono" />
++    <foreground android:drawable="@mipmap/ic_monochrome_foreground" />
++    <monochrome android:drawable="@drawable/ic_launcher_foreground" />
+ </adaptive-icon>
+diff --git a/app/src/main/res/values-b+zh+Hant/strings.xml b/app/src/main/res/values-b+zh+Hant/strings.xml
+index dbdbbbd..9de38e0 100644
+--- a/app/src/main/res/values-b+zh+Hant/strings.xml
++++ b/app/src/main/res/values-b+zh+Hant/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Prism</string>
++    <string name="app_name">Resonance Personal</string>
+     <string name="playback_channel_name">正在播放</string>
+     <string name="download_channel_name">下載</string>
+     <string name="download_channel_description">正在儲存到你的音樂資料夾的歌曲</string>
+diff --git a/app/src/main/res/values-de/strings.xml b/app/src/main/res/values-de/strings.xml
+index 6a22c1e..82553e8 100644
+--- a/app/src/main/res/values-de/strings.xml
++++ b/app/src/main/res/values-de/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Prism</string>
++    <string name="app_name">Resonance Personal</string>
+     <string name="playback_channel_name">Wird wiedergegeben</string>
+     <string name="download_channel_name">Downloads</string>
+     <string name="download_channel_description">Songs, die in deinem Musikordner gespeichert werden</string>
+diff --git a/app/src/main/res/values-es/strings.xml b/app/src/main/res/values-es/strings.xml
+index c8ef2f2..4f11488 100644
+--- a/app/src/main/res/values-es/strings.xml
++++ b/app/src/main/res/values-es/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Prism</string>
++    <string name="app_name">Resonance Personal</string>
+     <string name="playback_channel_name">Reproduciendo</string>
+     <string name="download_channel_name">Descargas</string>
+     <string name="download_channel_description">Canciones guardadas en tu carpeta Música</string>
+diff --git a/app/src/main/res/values-fr/strings.xml b/app/src/main/res/values-fr/strings.xml
+index 2ad4761..067c407 100644
+--- a/app/src/main/res/values-fr/strings.xml
++++ b/app/src/main/res/values-fr/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Prism</string>
++    <string name="app_name">Resonance Personal</string>
+     <string name="playback_channel_name">Lecture en cours</string>
+     <string name="download_channel_name">Téléchargements</string>
+     <string name="download_channel_description">Chansons enregistrées dans votre dossier Musique</string>
+diff --git a/app/src/main/res/values-he/strings.xml b/app/src/main/res/values-he/strings.xml
+index 136ee0d..a7d53ea 100644
+--- a/app/src/main/res/values-he/strings.xml
++++ b/app/src/main/res/values-he/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version='1.0' encoding='utf-8'?>
+ <resources>
+-    <string name="app_name">Resonance Prism</string>
++    <string name="app_name">Resonance Personal</string>
+     <string name="playback_channel_name">מתנגן כעת</string>
+     <string name="download_channel_name">הורדות</string>
+     <string name="download_channel_description">שירים שנשמרים בתיקיית המוזיקה שלך</string>
+diff --git a/app/src/main/res/values-hi/strings.xml b/app/src/main/res/values-hi/strings.xml
+index 8545879..bea50fd 100644
+--- a/app/src/main/res/values-hi/strings.xml
++++ b/app/src/main/res/values-hi/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Prism</string>
++    <string name="app_name">Resonance Personal</string>
+     <string name="playback_channel_name">अभी चल रहा है</string>
+     <string name="download_channel_name">डाउनलोड</string>
+     <string name="download_channel_description">आपके संगीत फ़ोल्डर में सेव हो रहे गाने</string>
+diff --git a/app/src/main/res/values-id/strings.xml b/app/src/main/res/values-id/strings.xml
+index c0fdd66..080281f 100644
+--- a/app/src/main/res/values-id/strings.xml
++++ b/app/src/main/res/values-id/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Prism</string>
++    <string name="app_name">Resonance Personal</string>
+     <string name="playback_channel_name">Sedang diputar</string>
+     <string name="download_channel_name">Unduhan</string>
+     <string name="download_channel_description">Lagu yang sedang disimpan ke folder Musik Anda</string>
+diff --git a/app/src/main/res/values-it/strings.xml b/app/src/main/res/values-it/strings.xml
+index 78a704b..a3f9114 100644
+--- a/app/src/main/res/values-it/strings.xml
++++ b/app/src/main/res/values-it/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Prism</string>
++    <string name="app_name">Resonance Personal</string>
+     <string name="playback_channel_name">In riproduzione</string>
+     <string name="download_channel_name">Download</string>
+     <string name="download_channel_description">Brani salvati nella tua cartella Musica</string>
+diff --git a/app/src/main/res/values-ja/strings.xml b/app/src/main/res/values-ja/strings.xml
+index 813eb1a..d7f05c4 100644
+--- a/app/src/main/res/values-ja/strings.xml
++++ b/app/src/main/res/values-ja/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Prism</string>
++    <string name="app_name">Resonance Personal</string>
+     <string name="playback_channel_name">再生中</string>
+     <string name="download_channel_name">ダウンロード</string>
+     <string name="download_channel_description">ミュージックフォルダに保存中の曲</string>
+diff --git a/app/src/main/res/values-ko/strings.xml b/app/src/main/res/values-ko/strings.xml
+index a1feaec..8c99dff 100644
+--- a/app/src/main/res/values-ko/strings.xml
++++ b/app/src/main/res/values-ko/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Prism</string>
++    <string name="app_name">Resonance Personal</string>
+     <string name="playback_channel_name">지금 재생 중</string>
+     <string name="download_channel_name">다운로드</string>
+     <string name="download_channel_description">음악 폴더에 저장하는 중인 곡</string>
+diff --git a/app/src/main/res/values-pl/strings.xml b/app/src/main/res/values-pl/strings.xml
+index c3cca76..73cee1e 100644
+--- a/app/src/main/res/values-pl/strings.xml
++++ b/app/src/main/res/values-pl/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version='1.0' encoding='utf-8'?>
+ <resources>
+-    <string name="app_name">Resonance Prism</string>
++    <string name="app_name">Resonance Personal</string>
+     <string name="playback_channel_name">Teraz gra</string>
+     <string name="download_channel_name">Pobrane</string>
+     <string name="download_channel_description">Utwory są zapisywane do folderu Muzyka</string>
+diff --git a/app/src/main/res/values-pt/strings.xml b/app/src/main/res/values-pt/strings.xml
+index 4d29a8e..e58eb8b 100644
+--- a/app/src/main/res/values-pt/strings.xml
++++ b/app/src/main/res/values-pt/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version='1.0' encoding='utf-8'?>
+ <resources>
+-    <string name="app_name">Resonance Prism</string>
++    <string name="app_name">Resonance Personal</string>
+     <string name="playback_channel_name">Tocando agora</string>
+     <string name="download_channel_name">Downloads</string>
+     <string name="download_channel_description">Músicas sendo salvas na sua pasta de Música</string>
+diff --git a/app/src/main/res/values-ru/strings.xml b/app/src/main/res/values-ru/strings.xml
+index 818cfb2..bb18b4f 100644
+--- a/app/src/main/res/values-ru/strings.xml
++++ b/app/src/main/res/values-ru/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Prism</string>
++    <string name="app_name">Resonance Personal</string>
+     <string name="playback_channel_name">Сейчас играет</string>
+     <string name="download_channel_name">Загрузки</string>
+     <string name="download_channel_description">Песни сохраняются в папку «Музыка»</string>
+diff --git a/app/src/main/res/values-th/strings.xml b/app/src/main/res/values-th/strings.xml
+index 2b014e1..4f8924e 100644
+--- a/app/src/main/res/values-th/strings.xml
++++ b/app/src/main/res/values-th/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Prism</string>
++    <string name="app_name">Resonance Personal</string>
+     <string name="playback_channel_name">กำลังเล่น</string>
+     <string name="download_channel_name">การดาวน์โหลด</string>
+     <string name="download_channel_description">เพลงที่กำลังบันทึกลงในโฟลเดอร์เพลงของคุณ</string>
+diff --git a/app/src/main/res/values-tr/strings.xml b/app/src/main/res/values-tr/strings.xml
+index 8942696..c49bb26 100644
+--- a/app/src/main/res/values-tr/strings.xml
++++ b/app/src/main/res/values-tr/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Prism</string>
++    <string name="app_name">Resonance Personal</string>
+     <string name="playback_channel_name">Şu an çalıyor</string>
+     <string name="download_channel_name">İndirmeler</string>
+     <string name="download_channel_description">Müzik klasörüne kaydedilen şarkılar</string>
+diff --git a/app/src/main/res/values-vi/strings.xml b/app/src/main/res/values-vi/strings.xml
+index 4aae141..d03b7a0 100644
+--- a/app/src/main/res/values-vi/strings.xml
++++ b/app/src/main/res/values-vi/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name">Resonance Prism</string>
++    <string name="app_name">Resonance Personal</string>
+     <string name="playback_channel_name">Đang phát</string>
+     <string name="download_channel_name">Tải xuống</string>
+     <string name="download_channel_description">Các bài hát đang được lưu vào thư mục Nhạc của bạn</string>
+diff --git a/app/src/main/res/values-zh-rHK/strings.xml b/app/src/main/res/values-zh-rHK/strings.xml
+index cd0c4f8..1e729af 100644
+--- a/app/src/main/res/values-zh-rHK/strings.xml
++++ b/app/src/main/res/values-zh-rHK/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Prism</string>
++    <string name="app_name">Resonance Personal</string>
+     <string name="playback_channel_name">正在播放</string>
+     <string name="download_channel_name">下載</string>
+     <string name="download_channel_description">正在儲存到你的音樂資料夾的歌曲</string>
+diff --git a/app/src/main/res/values-zh-rTW/strings.xml b/app/src/main/res/values-zh-rTW/strings.xml
+index 3abd8e7..d33298e 100644
+--- a/app/src/main/res/values-zh-rTW/strings.xml
++++ b/app/src/main/res/values-zh-rTW/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Prism</string>
++    <string name="app_name">Resonance Personal</string>
+     <string name="playback_channel_name">正在播放</string>
+     <string name="download_channel_name">下載</string>
+     <string name="download_channel_description">正在儲存到你的音樂資料夾的歌曲</string>
+diff --git a/app/src/main/res/values-zh/strings.xml b/app/src/main/res/values-zh/strings.xml
+index 0dc1a87..ac70ead 100644
+--- a/app/src/main/res/values-zh/strings.xml
++++ b/app/src/main/res/values-zh/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Prism</string>
++    <string name="app_name">Resonance Personal</string>
+     <string name="playback_channel_name">正在播放</string>
+     <string name="download_channel_name">下载</string>
+     <string name="download_channel_description">正在保存到你的音乐文件夹的歌曲</string>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 6507a1b..5ce3cf4 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Prism</string>
++    <string name="app_name">Resonance Personal</string>
+     <string name="playback_channel_name">Now playing</string>
+     <string name="download_channel_name">Downloads</string>
+     <string name="download_channel_description">Songs being saved to your Music folder</string>
+diff --git a/shared/src/commonMain/kotlin/com/music/bitchord/playback/smart/TransitionPlanner.kt b/shared/src/commonMain/kotlin/com/music/bitchord/playback/smart/TransitionPlanner.kt
+index b2c67d7..55ba1e3 100644
+--- a/shared/src/commonMain/kotlin/com/music/bitchord/playback/smart/TransitionPlanner.kt
++++ b/shared/src/commonMain/kotlin/com/music/bitchord/playback/smart/TransitionPlanner.kt
+@@ -416,11 +416,11 @@ private fun alignedTransitionStart(
+  * perfectly good mix-in candidate, and the listener arrived at a song with
+  * twenty seconds left.
+  */
+-const val MAX_INCOMING_SKIP_FRACTION = 0.25
++const val MAX_INCOMING_SKIP_FRACTION = 0.06
+ 
+-/** The deepest an incoming song of [length] seconds may be cued; unbounded when the length is unknown. */
++/** The deepest an incoming song of [length] seconds may be cued; at most eight seconds for long tracks or unknown lengths. */
+ fun latestIncomingCue(length: Double): Double =
+-    if (length.isFinite() && length > 0) length * MAX_INCOMING_SKIP_FRACTION else Double.POSITIVE_INFINITY
++    if (length.isFinite() && length > 0) min(8.0, length * MAX_INCOMING_SKIP_FRACTION) else 8.0
+ 
+ /**
+  * Where the incoming track's arrangement arrives: the point the outgoing
+@@ -1175,7 +1175,7 @@ private const val ENERGY_WINDOW_BEATS = 8
+ private const val CALM_ENERGY = 0.7
+ 
+ /** A planned overlap singing over itself this much is worth trying another exit for. */
+-private const val VOCAL_REROUTE_OVERLAP = 0.3
++private const val VOCAL_REROUTE_OVERLAP = 0.20
+ 
+ /** At this overlap, musical variety yields to keeping only one lead vocal prominent. */
+ private const val VOCAL_SAFE_FALLBACK_THRESHOLD = 0.18
+@@ -1185,7 +1185,7 @@ private const val VOCAL_MASK_MISSING_PROTECTION = 0.55
+ 
+ /** ...and an alternative is taken only if it at least halves the collision. */
+ private const val VOCAL_REROUTE_GAIN = 0.5
+-private const val MAX_REROUTE_CANDIDATES = 3
++private const val MAX_REROUTE_CANDIDATES = 6
+ 
+ /**
+  * What an advanced plan needs to know about a pair beyond its tempo. Built
+@@ -1434,9 +1434,12 @@ fun planTransition(
+         advanced = advanced,
+         phraseBars = phraseBars,
+     )
+-    if (!mixWindow) return plan
++    val safePlan = if (mode == CrossfadeMode.SMART && !plan.blocked) {
++        capIncomingSkip(plan, nextAnalysis, max(nextAnalysis.duration.orZero(), trackDurationSeconds(nextTrack)))
++    } else plan
++    if (!mixWindow) return safePlan
+     return clampToMixWindow(
+-        plan,
++        safePlan,
+         length = max(duration.orZero(), trackDurationSeconds(currentTrack)),
+         playbackTime = max(0.0, currentTime.orZero()),
+     )
+@@ -1655,8 +1658,8 @@ private fun planTransitionInner(
+             .filter { abs(it.time - mixAnchor) > 1.0 && it.time <= length }
+             .take(MAX_REROUTE_CANDIDATES)
+             .map { mixPlan(analysis, nextAnalysis, it.time, it.type, nextLength, traits) }
+-            .filter { playbackTime < it.transitionStart }
+-            .minByOrNull { it.vocalOverlap }
++            .filter { playbackTime < it.transitionStart && it.transitionEnd >= primary.transitionEnd - 8.0 }
++            .minByOrNull { it.vocalOverlap + max(0.0, primary.transitionEnd - it.transitionEnd) * .012 }
+             ?.takeIf { it.vocalOverlap <= primary.vocalOverlap * VOCAL_REROUTE_GAIN }
+             ?: primary
+     } else {
+@@ -1737,7 +1740,12 @@ private fun mixPlan(
+         traits != null && energy > 1 -> CALM_MAX_SECONDS
+         else -> AUTO_TRANSITION_MAX_SECONDS
+     }
++    // When both voices are prominent, leave at most two bars for their handoff.
++    val voiceLimit = if (traits?.vocalConflict == true) {
++        if (handoffBpm > 0.0) (480.0 / handoffBpm).coerceIn(3.0, 6.0) else 4.0
++    } else maxSeconds
+     val maximumOverlap = minOf(
++        voiceLimit,
+         if (handoffBpm > 0) (maxBeats * 60) / handoffBpm else maxSeconds,
+         maxSeconds,
+         mixEnd * 0.4,
+diff --git a/shared/src/jvmSharedMain/kotlin/com/music/bitchord/data/TopPicks.kt b/shared/src/jvmSharedMain/kotlin/com/music/bitchord/data/TopPicks.kt
+index c773f23..82a4c2b 100644
+--- a/shared/src/jvmSharedMain/kotlin/com/music/bitchord/data/TopPicks.kt
++++ b/shared/src/jvmSharedMain/kotlin/com/music/bitchord/data/TopPicks.kt
+@@ -72,9 +72,10 @@ object TopPicks {
+         homeShelves: List<HomeShelf>,
+         local: LocalTaste,
+         now: LocalDateTime = LocalDateTime.now(),
++        personalOnly: Boolean = false,
+     ): List<TopPick> = coroutineScope {
+         val historyAsync = async { YtMusicRepository.recentHistory().getOrNull().orEmpty() }
+-        val mixesAsync = async { findMixes(homeShelves) }
++        val mixesAsync = async { if (personalOnly) emptyMap() else findMixes(homeShelves) }
+ 
+         val history = historyAsync.await()
+         val ranked = weightedSample(rankArtists(history, local.artists).take(ARTIST_POOL), ARTISTS)
+@@ -98,6 +99,12 @@ object TopPicks {
+         // The first card is always the new release when there is one, as on
+         // Apple Music; the rest come in a different order every build.
+         val lead = latestRelease(artists)
++        if (personalOnly) return@coroutineScope listOfNotNull(
++            lead,
++            artists.getOrNull(0)?.let { andSimilar(it, photos) },
++            artists.getOrNull(1)?.let { featured(it, photos) },
++            artists.getOrNull(2)?.let { andSimilar(it, photos) },
++        )
+         val rest = buildList {
+             personalStation(mixes, history, local)?.let(::add)
+             add(moodPick(now, local))
+diff --git a/sharedUi/src/commonMain/composeResources/drawable/ic_logo.xml b/sharedUi/src/commonMain/composeResources/drawable/ic_logo.xml
+index 6344faa..ca830b3 100644
+--- a/sharedUi/src/commonMain/composeResources/drawable/ic_logo.xml
++++ b/sharedUi/src/commonMain/composeResources/drawable/ic_logo.xml
+@@ -1,6 +1,9 @@
+-<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="32dp" android:height="32dp" android:viewportWidth="108" android:viewportHeight="108">
+-<group android:scaleX="2.15" android:scaleY="2.15" android:pivotX="54" android:pivotY="54">
+-    <path android:pathData="M48,57 L63,54 L76,74 Q78,78 74,78 L67,78 C62,78 59,76 57,73 Z" android:fillColor="#FFFFFFFF"/>
+-    <path android:pathData="M36,36 Q36.8,30 43,30 L59,30 C70,30 77,37 76,47 C75,57 67,63 57,63 L51,63 Q47,63 45,68 L42,74 Q40,78 35,78 L32,78 Q30,78 30.5,75 Z M49,41.5 L47.4,53.5 Q47,56 49.6,55 L62,48.7 Q64.3,47.5 62,46.1 L52,40 Q49.5,38.5 49,41.5 Z" android:fillColor="#FFFFFFFF"/>
+-</group>
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="28dp"
++    android:height="18dp"
++    android:viewportWidth="730"
++    android:viewportHeight="484">
++  <path
++      android:fillColor="#FFFFFFFF"
++      android:pathData="M6.73729,316.937C20.201,294.159 49.6986,286.649 72.4033,300.174H72.4277C237.603,398.282 510.121,407.302 667.823,359.439C693.147,351.759 719.927,366.055 727.602,391.378C735.276,416.715 720.992,443.477 695.649,451.176C514.618,506.132 213.674,495.514 23.5058,382.622C0.678772,369.103 -6.78757,339.685 6.73729,316.937ZM77.8135,154.865C89.38,136.046 113.982,130.11 132.77,141.676C270.528,226.369 480.519,250.891 643.46,201.43C664.592,195.047 686.911,206.957 693.324,228.052C699.689,249.184 687.774,271.46 666.679,277.886C480.555,334.36 249.169,307.004 90.9707,209.79C72.1827,198.224 66.247,173.628 77.8135,154.865ZM140.542,15.3012C149.722,0.246392 169.428,-4.52761 184.482,4.71335C304.811,78.2128 456.29,94.8593 634.684,54.101C651.874,50.1843 669.01,60.9551 672.927,78.1518C676.862,95.3486 666.134,112.484 648.9,116.401C453.677,161.021 286.219,141.799 151.129,59.2417C136.074,50.0006 131.301,30.3561 140.542,15.3012Z"/>
+ </vector>
+diff --git a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/HomeScreen.kt b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/HomeScreen.kt
+index c0379e1..0c0e658 100644
+--- a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/HomeScreen.kt
++++ b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/HomeScreen.kt
+@@ -120,6 +120,7 @@ fun HomeScreen(
+     contentPadding: PaddingValues,
+     /** The page's heading, or null for none — the desktop's pages carry no heading. */
+     title: String?,
++    onFindMusic: (() -> Unit)? = null,
+     signedIn: Boolean = true,
+     onSignIn: (() -> Unit)? = null,
+     /**
+@@ -215,6 +216,14 @@ fun HomeScreen(
+                     if (recentlyPlayedLoading) {
+                         recentlyPlayedSkeleton()
+                     }
++                    if (state.data.isEmpty() && onFindMusic != null && !loadingMore) {
++                        item(key = "personal-start") {
++                            MessageState(
++                                "Play a favorite for 30 seconds to start building your Home mix.",
++                                actionLabel = "Find music", onAction = onFindMusic,
++                            )
++                        }
++                    }
+                     itemsIndexedShelves(
+                         shelves = state.data,
+                         onMoodClick = onMoodClick,
+@@ -487,8 +496,8 @@ private fun HomeTitle(
+ /** The wordmark's height against the heading's font size. */
+ private const val LOGO_TO_FONT = 0.9f
+ 
+-/** ic_logo's viewport, square. */
+-private const val LOGO_ASPECT = 1f
++/** ic_logo's viewport, 730 x 484. */
++private const val LOGO_ASPECT = 730f / 484f
+ 
+ /**
+  * Shared by the home feed, Explore and Library so headings line up across tabs.
+diff --git a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/MixesScreen.kt b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/MixesScreen.kt
+index f3a5765..ef07ed2 100644
+--- a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/MixesScreen.kt
++++ b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/MixesScreen.kt
+@@ -493,8 +493,8 @@ private const val TILE_VEIL_ALPHA = 0.18f
+ /** The mark's width against the tile's. */
+ private const val TILE_LOGO_FRACTION = 0.42f
+ 
+-/** ic_logo's viewport, square — see HomeTitle. */
+-private const val LOGO_ASPECT = 1f
++/** ic_logo's viewport, 730 x 484 — see HomeTitle. */
++private const val LOGO_ASPECT = 730f / 484f
+ 
+ /** One fixed width on every screen; about one and a half Home cards. */
+ private val FEATURE_CARD_WIDTH = 240.dp
+diff --git a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/TopPicksShelf.kt b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/TopPicksShelf.kt
+index 8cd874e..f802ca9 100644
+--- a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/TopPicksShelf.kt
++++ b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/TopPicksShelf.kt
+@@ -364,7 +364,7 @@ private fun TopPickCard(
+                     .align(Alignment.TopEnd)
+                     .padding(top = 12.dp, end = 12.dp)
+                     .height(15.dp)
+-                    .aspectRatio(1f),
++                    .aspectRatio(730f / 484f),
+             )
+         }
+         CardCaption(text, eyebrowColor, Modifier.align(Alignment.BottomStart))
+@@ -1627,7 +1627,7 @@ private fun MoodTile(mood: TopPickMood, onClick: (TopPickMood, String) -> Unit,
+                     .align(Alignment.TopEnd)
+                     .padding(top = 8.dp, end = 8.dp)
+                     .height(11.dp)
+-                    .aspectRatio(1f),
++                    .aspectRatio(730f / 484f),
+             )
+         }
+         Spacer(Modifier.height(10.dp))
