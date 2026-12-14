@@ -10,8 +10,6 @@ import com.mochyy.mochymusic.lyrics.LyricsUtils
 import com.mochyy.mochymusic.ui.player.LyricsReadings
 import com.mochyy.mochymusic.viewmodels.LyricsScreenViewModel
 import com.music.bitchord.data.lyrics.*
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -74,20 +72,10 @@ internal fun rememberCaptions(id: String, host: MochyHost): Captions {
     val entries = parsed?.first
     val lines = entries.orEmpty()
     if (lines.isNotEmpty()) LyricsReadings(lines, id, LocalDatabase.current, row)
-    LaunchedEffect(id, lines) {
-        host.translations = emptyList()
-        host.readings = emptyList()
-        if (lines.isEmpty()) return@LaunchedEffect
-        combine(lines.map { line ->
-            combine(line.translatedTextFlow, line.romanizedTextFlow) { a, b -> a to b }
-        }) { it.toList() }.flowOn(Dispatchers.Default).collect { result ->
-            fun mapped(values: List<String?>): List<LyricLine> =
-                if (values.all { it.isNullOrBlank() }) emptyList() else lines.mapIndexed { index, line ->
-                    LyricLine(line.time, values[index] ?: line.text)
-                }
-            host.translations = mapped(result.map { it.first })
-            host.readings = mapped(result.map { it.second })
-        }
+    DisposableEffect(host, id, lines) {
+        val source = id to lines
+        host.lyricSource = source
+        onDispose { if (host.lyricSource === source) host.lyricSource = null }
     }
     return remember(entries, row?.provider, raw) {
         val provider = LyricsSource.entries.find { it.label.equals(row?.provider, true) || it.name.equals(row?.provider, true) }

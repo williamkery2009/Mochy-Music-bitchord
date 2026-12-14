@@ -1,4 +1,4 @@
-name: CI & Debug Build
+name: CI & Fast Build
 
 on:
   workflow_dispatch:
@@ -14,7 +14,7 @@ on:
 
 jobs:
   build_debug:
-    name: Build Universal FOSS Debug
+    name: Build Universal FOSS Fast
     runs-on: ubuntu-latest
     if: github.actor != 'dependabot[bot]' && !startsWith(github.event.head_commit.message, '[phone-retest]')
     steps:
@@ -50,7 +50,7 @@ jobs:
       - name: Build pinned BitChord phone UI
         run: bash scripts/bitchord-ui.sh
 
-      - name: Build Debug APK
+      - name: Build Fast APK
         env:
           LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
           LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
@@ -62,23 +62,23 @@ jobs:
           DROPBOX_APP_KEY: ${{ secrets.DROPBOX_APP_KEY }}
           ONEDRIVE_CLIENT_ID: ${{ secrets.ONEDRIVE_CLIENT_ID }}
         run: |
-          ./gradlew assembleUniversalFossDebug --no-configuration-cache --console=plain --warning-mode summary
+          ./gradlew assembleUniversalFossFast --no-configuration-cache --console=plain --warning-mode summary
 
-      - name: Upload Debug APK
+      - name: Upload Fast APK
         uses: actions/upload-artifact@v4
         with:
-          name: app-universal-foss-debug
-          path: app/build/outputs/apk/universalFoss/debug/*.apk
-          # a debug apk is only for trying the build, after a week it's just eating actions storage
+          name: app-universal-foss-fast
+          path: app/build/outputs/apk/universalFoss/fast/*.apk
+          # a test apk is only for trying the build, after a week it's just eating actions storage
           retention-days: 7
       - name: Assemble BitChord instrumentation
         if: github.ref == 'refs/heads/bit-chord-native'
-        run: ./gradlew :app:assembleUniversalFossDebugAndroidTest --no-configuration-cache
+        run: ./gradlew :app:assembleUniversalFossFastAndroidTest -PbitChordFastTest --no-configuration-cache
       - uses: actions/upload-artifact@v4
         if: github.ref == 'refs/heads/bit-chord-native'
         with:
           name: bit-chord-tests
-          path: app/build/outputs/apk/androidTest/universalFoss/debug/*.apk
+          path: app/build/outputs/apk/androidTest/universalFoss/fast/*.apk
           retention-days: 2
           if-no-files-found: error
 
@@ -104,14 +104,14 @@ jobs:
         with:
           github-token: ${{ github.token }}
           run-id: ${{ steps.source.outputs.run || github.run_id }}
-          name: app-universal-foss-debug
-          path: app/build/outputs/apk/universalFoss/debug
+          name: app-universal-foss-fast
+          path: app/build/outputs/apk/universalFoss/fast
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
           run-id: ${{ steps.source.outputs.run || github.run_id }}
           name: bit-chord-tests
-          path: app/build/outputs/apk/androidTest/universalFoss/debug
+          path: app/build/outputs/apk/androidTest/universalFoss/fast
       - name: Enable emulator acceleration
         if: github.ref == 'refs/heads/bit-chord-native'
         run: |

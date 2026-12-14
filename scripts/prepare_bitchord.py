@@ -95,3 +95,21 @@ code = queue.read_text()
 start = code.index('    TooltipBox(', code.index('private fun QueueAddAllButton('))
 end = code.index('        IconButton(onClick = onClick, enabled = !locked)', start)
 queue.write_text(code[:start] + '    androidx.compose.foundation.layout.Box {\n' + code[end:])
+
+# Prepare the current track's exact player assets during mini-player idle time.
+# Use the original cache keys, resolution, crop and palette algorithm. Never
+# arm the upstream AutoMix session or fetch an unplayed track.
+mesh = ui / 'player/ArtworkMeshBackdrop.kt'
+with mesh.open('a') as source:
+    source.write("""
+suspend fun warmMochyPlayer(context: PlatformContext, imageUrl: String) {
+    val loader = SingletonImageLoader.get(context)
+    if (meshCache[imageUrl] == null) {
+        val result = loader.execute(artworkPixelsRequest(context, imageUrl, ART_PX, MESH_PX))
+        (result as? SuccessResult)?.image?.toImageBitmap()?.let { cacheStillMesh(imageUrl, it) }
+    }
+    if (fullBlurCache[imageUrl] == null) loadFullArtworkBlur(context, imageUrl, ART_PX)
+    loader.execute(playerCoverRequest(context, imageUrl.artworkAt(ART_PX))
+        .scale(Scale.FILL).precision(Precision.INEXACT).build())
+}
+""")

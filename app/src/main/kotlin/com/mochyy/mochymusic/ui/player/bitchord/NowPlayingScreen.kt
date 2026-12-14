@@ -61,8 +61,24 @@ internal fun NowPlayingScreen(actions: StyleActions, modifier: Modifier, preview
     val showing = rememberStyleShowing()
     val visible by remember(showing) { derivedStateOf { showing() } }
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    if (!visible || !lifecycle.isAtLeast(Lifecycle.State.STARTED)) return
+    if (!lifecycle.isAtLeast(Lifecycle.State.STARTED)) return
     val app = LocalContext.current.applicationContext
+    val cache = remember(connection) { LastQueue() }
+    if (!visible) {
+        val mini by connection.uiState.trackInfo.collectAsState()
+        LaunchedEffect(mini.thumbnailUrl) {
+            val url = mini.thumbnailUrl?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+            kotlinx.coroutines.delay(600)
+            try {
+                com.music.bitchord.ui.player.warmMochyPlayer(app, url)
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                // Optional warm-up. The normal image loader owns retries and fallback.
+            }
+        }
+        return
+    }
     val host = remember(app) {
         installedHost ?: MochyHost(app).also {
             PlayerPlatform.install(it)
@@ -74,12 +90,16 @@ internal fun NowPlayingScreen(actions: StyleActions, modifier: Modifier, preview
     val metadata by connection.mediaMetadata.collectAsState()
     val state by connection.uiState.transportState.collectAsState()
     // Publish queue actions and rows together so callbacks never index a different snapshot.
-    val mapped by produceState(QueueState() to emptyList<Song>(), connection) {
+    val initial = remember(connection) { cache.match(connection.queueSnapshot.value) }
+    val mapped by produceState(initial, connection) {
         connection.queueSnapshot.collectLatest { snapshot ->
-            val rows = withContext(Dispatchers.Default) {
-                if (snapshot.items === value.first.items) value.second else snapshot.toPlayerRows()
-            }
-            value = snapshot to rows
+            val previous = cache.last
+            val rows = if (snapshot.items === previous.first.items) previous.second else
+                withContext(Dispatchers.Default) {
+                    if (snapshot.items == previous.first.items) previous.second else snapshot.toPlayerRows()
+                }
+            cache.last = snapshot to rows
+            value = cache.last
         }
     }
     val (queue, songs) = mapped
@@ -91,9 +111,6 @@ internal fun NowPlayingScreen(actions: StyleActions, modifier: Modifier, preview
             report(connection.uiState.progressState.value.position.coerceAtLeast(0), isPlaying = state.isPlaying)
         }
     }
-    val offset by connection.lyricsOffsetMs.collectAsState()
-    val format by connection.currentFormat.collectAsState(initial = null)
-    val facts by remember(connection, id) { connection.streamFacts(id) }.collectAsState(initial = null)
     val captions = key(id) { rememberCaptions(id, host) }
     val current = queue.currentIndex
     val song = remember(track, metadata, duration, songs, current) {
@@ -112,22 +129,9 @@ internal fun NowPlayingScreen(actions: StyleActions, modifier: Modifier, preview
         onDispose {
             host.actions = null
             host.settings.saveOffset = null
-            host.translations = emptyList()
-            host.readings = emptyList()
         }
     }
-    LaunchedEffect(id, offset) { host.settings.lyricsOffsetMs.value = -offset }
-    LaunchedEffect(id, facts, format) {
-        val stream = format?.takeIf { it.id == id && facts?.fromModule != true }
-        host.outputFormat.value = OutputFormatUi(facts?.describe(stream).orEmpty())
-        val mime = when (val codec = facts?.codec?.lowercase()) {
-            null -> stream?.mimeType
-            "dolby atmos" -> "audio/eac3-joc"
-            else -> "audio/$codec"
-        }
-        NerdStats.publish(NerdStats.Snapshot(mime, stream?.bitrate?.div(1000),
-            facts?.sampleRate ?: stream?.sampleRate, null, mediaId = id), NerdStats.currentGeneration)
-    }
+    key(id) { SyncStreamDetails(host, id) }
     DisposableEffect(host) {
         val receiver = object : android.content.BroadcastReceiver() {
             override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
@@ -169,58 +173,60 @@ internal fun NowPlayingScreen(actions: StyleActions, modifier: Modifier, preview
         position.report(ms, isPlaying = state.isPlaying)
     }
     val providers = remember(captions.source) { captions.source?.let { mapOf(it to LyricsProviderState.FOUND) }.orEmpty() }
-    PhoneTheme {
-        BoxWithConstraints(modifier) {
-            OriginalPlayer(
-                song = song, isPlaying = state.isPlaying,
-                isLoading = state.playbackState == Player.STATE_BUFFERING,
-                position = position, durationMs = duration, audioVersionSwitching = false,
-                qualityUpgraded = false, queue = songs, queueIndex = current,
-                hasPrevious = state.canSkipPrevious, hasNext = state.canSkipNext,
-                repeatMode = state.repeatMode, shuffleEnabled = state.shuffleModeEnabled,
-                autoplayEnabled = autoplay, signedIn = false, accountName = null,
-                likeStatus = if (track.liked) LikeStatus.LIKE else LikeStatus.INDIFFERENT,
-                onToggleLike = { connection.toggleLike() },
-                onPlayPause = {
-                    if (state.playbackState == Player.STATE_ENDED) {
-                        connection.player.seekTo(0, 0)
-                        connection.player.playWhenReady = true
-                    } else connection.togglePlayPause()
-                },
-                onNext = { connection.seekToNext() }, onPrevious = { connection.seekToPrevious() },
-                previousRestarts = { position.positionMs > connection.player.maxSeekToPreviousPosition || !state.canSkipPrevious },
-                currentPlaybackSong = { latestSong }, onBlockedControl = { host.showMessage("Playback control unavailable") },
-                onSeek = seek, onSeekFraction = { seek((it * connection.uiState.progressState.value.duration).toLong()) },
-                onToggleShuffle = { connection.toggleShuffle() }, onCycleRepeat = { connection.toggleRepeat() },
-                onToggleAutoplay = { connection.setInfiniteQueueEnabled(!autoplay) },
-                onJumpTo = { index -> queue.items.getOrNull(index)?.let { connection.playQueueItem(it.uid) } },
-                onRemoveFromQueue = { index -> queue.items.getOrNull(index)?.let { connection.removeQueueItems(listOf(it.uid)) } },
-                onMoveInQueue = { from, to ->
-                    val moved = queue.items.getOrNull(from)
-                    val after = queue.items.getOrNull(if (from < to) to else to - 1)
-                    if (moved != null && after != null) connection.moveQueueItem(moved.uid, after.uid)
-                },
-                onClearQueue = { connection.removeQueueItems(queue.items.drop(current + 1).map { it.uid }) },
-                onQueueRemoveEntries = { selected ->
-                    connection.removeQueueItems(selected.mapNotNull { it.queueEntryId?.toIntOrNull() })
-                },
-                onQueueSwipeToQueue = { index, _ ->
-                    val item = queue.items.getOrNull(index)
-                    if (item != null) connection.playQueueItemNext(item.uid)
-                    item != null
-                },
-                onQueueSongMenu = { index, _ -> if (index == current) actions.onOtherMenu() else actions.onQueue?.invoke() },
-                onQueueBulkAction = { _, _ -> actions.onQueue?.invoke(); false },
-                onQueueAddAllToPlaylist = { actions.onQueue?.invoke() },
-                onOpenMenu = actions.onOtherMenu, onOpenAlbum = actions.onOpenAlbum,
-                onOpenArtist = { artist, _ -> artist?.let(actions.onOpenArtist) ?: actions.onOtherMenu() },
-                onOpenPlaybackSource = { actions.onQueue?.invoke() },
-                onListenTogether = { actions.onOpenSheet?.invoke(SheetKind.Devices) },
-                lyrics = captions.lines, lyricsSource = captions.source, lyricsProviderStates = providers,
-                onSelectLyricsProvider = { actions.onOpenSheet?.invoke(SheetKind.LyricsProvider) },
-                lyricsUnavailable = captions.missing, lyricsOffsetOpen = false, onDismissLyricsOffset = {},
-                windowWidth = maxWidth, windowHeight = maxHeight,
-            )
+    host.ShareDownloads {
+        PhoneTheme {
+            BoxWithConstraints(modifier) {
+                OriginalPlayer(
+                    song = song, isPlaying = state.isPlaying,
+                    isLoading = state.playbackState == Player.STATE_BUFFERING,
+                    position = position, durationMs = duration, audioVersionSwitching = false,
+                    qualityUpgraded = false, queue = songs, queueIndex = current,
+                    hasPrevious = state.canSkipPrevious, hasNext = state.canSkipNext,
+                    repeatMode = state.repeatMode, shuffleEnabled = state.shuffleModeEnabled,
+                    autoplayEnabled = autoplay, signedIn = false, accountName = null,
+                    likeStatus = if (track.liked) LikeStatus.LIKE else LikeStatus.INDIFFERENT,
+                    onToggleLike = { connection.toggleLike() },
+                    onPlayPause = {
+                        if (state.playbackState == Player.STATE_ENDED) {
+                            connection.player.seekTo(0, 0)
+                            connection.player.playWhenReady = true
+                        } else connection.togglePlayPause()
+                    },
+                    onNext = { connection.seekToNext() }, onPrevious = { connection.seekToPrevious() },
+                    previousRestarts = { position.positionMs > connection.player.maxSeekToPreviousPosition || !state.canSkipPrevious },
+                    currentPlaybackSong = { latestSong }, onBlockedControl = { host.showMessage("Playback control unavailable") },
+                    onSeek = seek, onSeekFraction = { seek((it * connection.uiState.progressState.value.duration).toLong()) },
+                    onToggleShuffle = { connection.toggleShuffle() }, onCycleRepeat = { connection.toggleRepeat() },
+                    onToggleAutoplay = { connection.setInfiniteQueueEnabled(!autoplay) },
+                    onJumpTo = { index -> queue.items.getOrNull(index)?.let { connection.playQueueItem(it.uid) } },
+                    onRemoveFromQueue = { index -> queue.items.getOrNull(index)?.let { connection.removeQueueItems(listOf(it.uid)) } },
+                    onMoveInQueue = { from, to ->
+                        val moved = queue.items.getOrNull(from)
+                        val after = queue.items.getOrNull(if (from < to) to else to - 1)
+                        if (moved != null && after != null) connection.moveQueueItem(moved.uid, after.uid)
+                    },
+                    onClearQueue = { connection.removeQueueItems(queue.items.drop(current + 1).map { it.uid }) },
+                    onQueueRemoveEntries = { selected ->
+                        connection.removeQueueItems(selected.mapNotNull { it.queueEntryId?.toIntOrNull() })
+                    },
+                    onQueueSwipeToQueue = { index, _ ->
+                        val item = queue.items.getOrNull(index)
+                        if (item != null) connection.playQueueItemNext(item.uid)
+                        item != null
+                    },
+                    onQueueSongMenu = { index, _ -> if (index == current) actions.onOtherMenu() else actions.onQueue?.invoke() },
+                    onQueueBulkAction = { _, _ -> actions.onQueue?.invoke(); false },
+                    onQueueAddAllToPlaylist = { actions.onQueue?.invoke() },
+                    onOpenMenu = actions.onOtherMenu, onOpenAlbum = actions.onOpenAlbum,
+                    onOpenArtist = { artist, _ -> artist?.let(actions.onOpenArtist) ?: actions.onOtherMenu() },
+                    onOpenPlaybackSource = { actions.onQueue?.invoke() },
+                    onListenTogether = { actions.onOpenSheet?.invoke(SheetKind.Devices) },
+                    lyrics = captions.lines, lyricsSource = captions.source, lyricsProviderStates = providers,
+                    onSelectLyricsProvider = { actions.onOpenSheet?.invoke(SheetKind.LyricsProvider) },
+                    lyricsUnavailable = captions.missing, lyricsOffsetOpen = false, onDismissLyricsOffset = {},
+                    windowWidth = maxWidth, windowHeight = maxHeight,
+                )
+            }
         }
     }
 }
@@ -234,4 +240,33 @@ private fun QueueState.toPlayerRows() = items.map { item ->
             item.isManual -> QueueTier.USER_QUEUE
             else -> QueueTier.CONTEXT
         })
+}
+
+
+// Retain only the last converted queue for the lifetime of this player style.
+private class LastQueue {
+    var last = QueueState() to emptyList<Song>()
+    fun match(snapshot: QueueState) = if (snapshot.items === last.first.items)
+        snapshot to last.second else QueueState() to emptyList<Song>()
+}
+
+// Keep format/offset updates out of the full-screen composition.
+@Composable
+private fun SyncStreamDetails(host: MochyHost, id: String) {
+    val connection = LocalPlayerConnection.current ?: return
+    val offset by connection.lyricsOffsetMs.collectAsState()
+    val format by connection.currentFormat.collectAsState(initial = null)
+    val facts by remember(connection, id) { connection.streamFacts(id) }.collectAsState(initial = null)
+    LaunchedEffect(id, offset) { host.settings.lyricsOffsetMs.value = -offset }
+    LaunchedEffect(id, facts, format) {
+        val stream = format?.takeIf { it.id == id && facts?.fromModule != true }
+        host.outputFormat.value = OutputFormatUi(facts?.describe(stream).orEmpty())
+        val mime = when (val codec = facts?.codec?.lowercase()) {
+            null -> stream?.mimeType
+            "dolby atmos" -> "audio/eac3-joc"
+            else -> "audio/$codec"
+        }
+        NerdStats.publish(NerdStats.Snapshot(mime, stream?.bitrate?.div(1000),
+            facts?.sampleRate ?: stream?.sampleRate, null, mediaId = id), NerdStats.currentGeneration)
+    }
 }

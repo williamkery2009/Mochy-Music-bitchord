@@ -15,7 +15,7 @@ import com.music.bitchord.ui.player.*
 import com.mochyy.mochymusic.modules.skin.SheetKind
 import com.mochyy.mochymusic.ui.player.styles.StyleActions
 import dev.chrisbanes.haze.HazeState
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.*
 import kotlin.math.roundToInt
 
 internal class PhoneSettings : PlayerSettingsSource {
@@ -41,10 +41,8 @@ internal class PhoneSettings : PlayerSettingsSource {
     override val disableSpotifyCanvas = MutableStateFlow<Boolean>(true)
     override val prioritizeSpotifyCanvas = MutableStateFlow<Boolean>(false)
     override val reduceAnimation = MutableStateFlow<Boolean>(!android.animation.ValueAnimator.areAnimatorsEnabled())
-    override val reduceDynamicBlur = MutableStateFlow<Boolean>(true)
-    // Use BitChord’s single-pass control colors so animated glyphs do not require
-    // duplicate color-dodge and additive layers. Leave motion enabled.
-    override val disableBlendEffects = MutableStateFlow<Boolean>(true)
+    override val reduceDynamicBlur = MutableStateFlow(false)
+    override val disableBlendEffects = MutableStateFlow(false)
     override val showNerdStats = MutableStateFlow<Boolean>(false)
     override val showBestPart = MutableStateFlow<Boolean>(false)
     override val showListenTogetherButton = MutableStateFlow<Boolean>(false)
@@ -74,16 +72,38 @@ internal class MochyHost(private val app: Context) : PlayerHost, com.music.bitch
     override val swipeToPlayNext = MutableStateFlow(true)
     override val pinnedPlaylists = MutableStateFlow(emptyList<String>())
     override val librarySort = MutableStateFlow(LibrarySort.DEFAULT)
-    @Composable override fun downloadedIds(): Set<String> {
+    private val downloads = staticCompositionLocalOf<StateFlow<Set<String>>> { MutableStateFlow(emptySet()) }
+
+    @Composable fun ShareDownloads(content: @Composable () -> Unit) {
         val db = com.mochyy.mochymusic.LocalDatabase.current
-        val songs by remember(db) { db.downloadedSongsByNameAsc() }.collectAsState(initial = emptyList())
-        return remember(songs) { songs.mapTo(mutableSetOf()) { it.id } }
+        val scope = rememberCoroutineScope()
+        val ids = remember(scope, db) {
+            db.downloadedSongsByNameAsc().map { rows -> buildSet<String> { for (row in rows) add(row.id) } }
+                .flowOn(kotlinx.coroutines.Dispatchers.Default)
+                .stateIn(scope, SharingStarted.WhileSubscribed(3000), emptySet())
+        }
+        CompositionLocalProvider(downloads provides ids, content = content)
     }
+
+    @Composable override fun downloadedIds(): Set<String> = downloads.current.collectAsState().value
+
     override val settings = PhoneSettings()
     @Composable override fun rememberPlayerFrost(): PlayerFrost? = rememberPhoneFrost()
     var actions: StyleActions? = null
-    var translations = emptyList<LyricLine>()
-    var readings = emptyList<LyricLine>()
+    // Read the requested language on demand instead of running two collectors per lyric.
+    @Volatile var lyricSource: Pair<String, List<com.mochyy.mochymusic.lyrics.LyricsEntry>>? = null
+    private suspend fun reading(id: String, romanized: Boolean): List<LyricLine>? {
+        val source = lyricSource?.takeIf { it.first == id } ?: return null
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            var found = false
+            val result = source.second.map { entry ->
+                val value = if (romanized) entry.romanizedTextFlow.value else entry.translatedTextFlow.value
+                if (!value.isNullOrBlank()) found = true
+                LyricLine(entry.time, value ?: entry.text)
+            }
+            result.takeIf { found && lyricSource === source }
+        }
+    }
     private val audio = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     override val party = MutableStateFlow(PartyUi())
     override val outputFormat = MutableStateFlow(OutputFormatUi())
@@ -141,9 +161,9 @@ internal class MochyHost(private val app: Context) : PlayerHost, com.music.bitch
         { actions?.onOpenSheet?.invoke(SheetKind.Output) }
     override fun selectAudioOutput(id: Int?) { actions?.onOpenSheet?.invoke(SheetKind.Output) }
     override suspend fun translateLyrics(trackId: String, lines: List<LyricLine>, targetLanguageTag: String) =
-        if (translations.isEmpty()) LyricsTranslationResult.Unavailable else LyricsTranslationResult.Translated(translations)
+        reading(trackId, false)?.let { LyricsTranslationResult.Translated(it) } ?: LyricsTranslationResult.Unavailable
     override suspend fun romanizeLyrics(trackId: String, lines: List<LyricLine>, targetLanguageTag: String) =
-        if (readings.isEmpty()) LyricsRomanizationResult.Unavailable else LyricsRomanizationResult.Romanized(readings)
+        reading(trackId, true)?.let { LyricsRomanizationResult.Romanized(it) } ?: LyricsRomanizationResult.Unavailable
     override fun showMessage(message: String) {
         android.os.Handler(app.mainLooper).post { Toast.makeText(app, message, Toast.LENGTH_SHORT).show() }
     }

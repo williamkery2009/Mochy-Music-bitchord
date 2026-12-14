@@ -1,5 +1,7 @@
 package com.mochyy.mochymusic.ui.player
 
+import androidx.datastore.preferences.core.edit
+import com.mochyy.mochymusic.utils.dataStore
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -39,7 +41,7 @@ class BitChordPhoneTest {
 
     private fun screenshot(name: String) {
         val pixels = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
-        File(context.filesDir, "bc-$name.png").outputStream().use {
+        File(context.getExternalFilesDir(null), "bc-$name.png").outputStream().use {
             check(pixels.compress(Bitmap.CompressFormat.PNG, 100, it))
         }
         pixels.recycle()
@@ -77,6 +79,13 @@ class BitChordPhoneTest {
     @Test fun playerAndQueue() {
         check(android.os.Build.MODEL.contains("sdk", ignoreCase = true) ||
             android.os.Build.HARDWARE in listOf("ranchu", "goldfish"))
+        File(context.noBackupFilesDir, "setup_wizard_completed").createNewFile()
+        kotlinx.coroutines.runBlocking {
+            context.dataStore.edit {
+                it[com.mochyy.mochymusic.constants.SetupCompletedKey] = true
+                it[com.mochyy.mochymusic.constants.ModulePackPromptedKey] = true
+            }
+        }
         val art = File(context.cacheDir, "sunset.png")
         val image = Bitmap.createBitmap(720, 720, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(image)
@@ -177,7 +186,7 @@ class BitChordPhoneTest {
             instrumentation.runOnMainSync { check(!activity.isFinishing) }
             instrumentation.uiAutomation.executeShellCommand("dumpsys gfxinfo ${context.packageName} framestats").let {
                 android.os.ParcelFileDescriptor.AutoCloseInputStream(it).use { stream ->
-                    File(context.filesDir, "bc-frames.txt").outputStream().use { out -> stream.copyTo(out) }
+                    File(context.getExternalFilesDir(null), "bc-frames.txt").outputStream().use { out -> stream.copyTo(out) }
                 }
             }
         } finally {

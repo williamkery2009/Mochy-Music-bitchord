@@ -26,6 +26,7 @@ val hasReleaseSigning = releaseKeystore.exists() && listOf("STORE_PASSWORD", "KE
 
 extensions.configure<ApplicationExtension> {
     namespace = "com.mochyy.mochymusic"
+    if (providers.gradleProperty("bitChordFastTest").isPresent) testBuildType = "fast"
     compileSdk = 36
     ndkVersion = "27.0.12077973"
 
