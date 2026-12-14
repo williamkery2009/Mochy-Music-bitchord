@@ -11,3 +11,8 @@ The live branch applies live.patch after preview.patch. Portrait Now Playing can
 
 ## 0.4.0 motion
 Apply motion.patch after live.patch. The package app.williamkery.resonance.motion can coexist with Live. The seek fill reads position in draw, the timestamps update on second boundaries, and lyric focus is cached between start and end events. The spectrum uses display-timed interpolation with separate worker analysis. The CI test measures an 18-second playback segment on the software emulator and attempts a comparison against the original Live APK from run 49214799817 while that artifact is available.
+
+## 0.5.0 Studio
+Apply studio.patch after motion.patch. The new app ID is app.williamkery.resonance.studio. Playback controls remain editable while a direct DAC is connected. To hear processing, select Switch to processed playback. The direct visualization tap reads accepted integer samples only and is independent of the effects. The Sources page can raise a quality cap explicitly. Add-on authorization and hardware checks remain in force.
+
+Account integrations includes Last.fm setup for a personal API key and optional shared secret. Genre requests require opt-in there. These fields use the existing AuthStore and are outside settings backups. Clear them by signing out, opening setup, clearing the fields and saving.

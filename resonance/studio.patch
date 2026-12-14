@@ -1,0 +1,631 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index c29e2a8..ef52513 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -86,13 +86,13 @@ android {
+     }
+ 
+     defaultConfig {
+-        applicationId = "app.williamkery.resonance.motion"
++        applicationId = "app.williamkery.resonance.studio"
+         // 26 keeps reach wide; real-time blur (RenderEffect) kicks in on API 31+,
+         // Haze falls back to a translucent scrim below that.
+         minSdk = 26
+         targetSdk = 36
+         versionCode = rootProject.extra["bitchordVersionCode"] as Int
+-        versionName = "0.4.0-motion"
++        versionName = "0.5.0-studio"
+ 
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+ 
+diff --git a/app/src/main/java/com/music/bitchord/data/stats/ArtistFacts.kt b/app/src/main/java/com/music/bitchord/data/stats/ArtistFacts.kt
+index b233c72..81a5649 100644
+--- a/app/src/main/java/com/music/bitchord/data/stats/ArtistFacts.kt
++++ b/app/src/main/java/com/music/bitchord/data/stats/ArtistFacts.kt
+@@ -123,7 +123,7 @@ object ArtistFacts {
+ 
+     /** Whether a genre chart can be drawn at all on this build and these settings. */
+     val genresAvailable: Boolean
+-        get() = AppSettings.replayGenres.value && BuildConfig.LASTFM_API_KEY.isNotBlank()
++        get() = AppSettings.replayGenres.value && AppSettings.lastfmApiKey.value.isNotBlank()
+ 
+     // ── Reading ─────────────────────────────────────────────────────────────
+     //
+@@ -191,7 +191,7 @@ object ArtistFacts {
+             }
+             if (genresAvailable && existing?.genres.isNullOrEmpty()) {
+                 runCatching { fetchGenres(name) }
+-                    .onFailure { Log.w(TAG, "Genre lookup failed for $name", it) }
++                    .onFailure { Log.w(TAG, "Genre lookup failed") }
+             }
+             // Published straight away so an open Replay picks the answer up;
+             // the disk copy follows on its own timer, above.
+@@ -229,9 +229,11 @@ object ArtistFacts {
+     }
+ 
+     private fun fetchGenres(name: String) {
++        val apiKey = AppSettings.lastfmApiKey.value
++        if (apiKey.isBlank() || !AppSettings.replayGenres.value) return
+         val url = "https://ws.audioscrobbler.com/2.0/?method=artist.gettoptags" +
+             "&artist=${Uri.encode(name)}" +
+-            "&api_key=${Uri.encode(BuildConfig.LASTFM_API_KEY)}" +
++            "&api_key=${Uri.encode(apiKey)}" +
+             "&autocorrect=1&format=json"
+         val request = Request.Builder().url(url).header("User-Agent", USER_AGENT).build()
+         val body = Http.client.newCall(request).execute().use { response ->
+diff --git a/app/src/main/java/com/music/bitchord/playback/audio/bitperfect/BitPerfectAudioSink.kt b/app/src/main/java/com/music/bitchord/playback/audio/bitperfect/BitPerfectAudioSink.kt
+index 2a2dbf6..455d043 100644
+--- a/app/src/main/java/com/music/bitchord/playback/audio/bitperfect/BitPerfectAudioSink.kt
++++ b/app/src/main/java/com/music/bitchord/playback/audio/bitperfect/BitPerfectAudioSink.kt
+@@ -103,6 +103,7 @@ internal class BitPerfectAudioSink(
+     private var converter: DacFormatConverter? = null
+ 
+     private var output: ByteBuffer = ByteBuffer.allocateDirect(0)
++    private val meter = DirectMeter()
+     private var outputFrameBytes = 0
+ 
+     /**
+@@ -648,6 +649,7 @@ internal class BitPerfectAudioSink(
+         val taken = active.write(buffer)
+         if (taken > 0) {
+             recent?.record(buffer, start, taken)
++            meter.accept(buffer, start, taken, active.outputBits, active.channelCount, active.sampleRate)
+             transportFrames += taken / outputFrameBytes
+             if (countAsWritten) writtenFrames += taken / outputFrameBytes
+         }
+diff --git a/app/src/main/java/com/music/bitchord/playback/audio/bitperfect/DirectMeter.kt b/app/src/main/java/com/music/bitchord/playback/audio/bitperfect/DirectMeter.kt
+new file mode 100644
+index 0000000..4085969
+--- /dev/null
++++ b/app/src/main/java/com/music/bitchord/playback/audio/bitperfect/DirectMeter.kt
+@@ -0,0 +1,37 @@
++package com.music.bitchord.playback.audio.bitperfect
++
++import com.music.bitchord.ui.player.AudioTap
++import java.nio.ByteBuffer
++
++/** Read only the complete, already accepted little-endian integer samples.
++ * Absolute byte reads leave position, limit, mark, order and contents intact. */
++internal class DirectMeter {
++    private val mono = FloatArray(1024)
++    private val writer = System.identityHashCode(this)
++
++    fun accept(buffer: ByteBuffer, start: Int, length: Int, bits: Int, channels: Int, rate: Int) {
++        if (!AudioTap.wanted || channels !in 1..2 || start < 0 || length <= 0 ||
++            start > buffer.limit() - length || (bits != 16 && bits != 24 && bits != 32)) return
++        val bytes = bits / 8
++        val frame = bytes * channels
++        if (length % frame != 0) return
++        var at = start
++        val end = start + length
++        while (at < end) {
++            val count = minOf(mono.size, (end - at) / frame)
++            for (i in 0 until count) {
++                var sum = 0f
++                for (c in 0 until channels) {
++                    var value = buffer.get(at + bytes - 1).toInt()
++                    for (k in bytes - 2 downTo 0) {
++                        value = (value shl 8) or (buffer.get(at + k).toInt() and 255)
++                    }
++                    sum += (value shl (32 - bits)) / 2147483648f
++                    at += bytes
++                }
++                mono[i] = sum / channels
++            }
++            AudioTap.write(writer, mono, count, 1, rate)
++        }
++    }
++}
+diff --git a/app/src/main/java/com/music/bitchord/ui/screens/AccountAndScrobblingScreen.kt b/app/src/main/java/com/music/bitchord/ui/screens/AccountAndScrobblingScreen.kt
+index bdbf461..0c49fda 100644
+--- a/app/src/main/java/com/music/bitchord/ui/screens/AccountAndScrobblingScreen.kt
++++ b/app/src/main/java/com/music/bitchord/ui/screens/AccountAndScrobblingScreen.kt
+@@ -22,7 +22,7 @@ import androidx.compose.material.icons.rounded.Tune
+ import androidx.compose.material3.MaterialTheme
+ import com.music.bitchord.ui.components.IosSwitch
+ import androidx.compose.material3.Text
+-import androidx.compose.runtime.Composable
++import androidx.compose.runtime.*
+ import androidx.compose.runtime.getValue
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.graphics.vector.ImageVector
+@@ -50,9 +50,14 @@ fun AccountAndScrobblingScreen(
+     contentPadding: PaddingValues,
+     modifier: Modifier = Modifier,
+ ) {
++    var showKeys by remember { mutableStateOf(false) }
++    val apiKey by AppSettings.lastfmApiKey.collectAsStateWithLifecycle()
++    val apiSecret by AppSettings.lastfmSecret.collectAsStateWithLifecycle()
++    val canLogin = apiKey.isNotBlank() && apiSecret.isNotBlank()
+     val lastfmEnabled by AppSettings.lastfmEnabled.collectAsStateWithLifecycle()
+     val lastfmUsername by AppSettings.lastfmUsername.collectAsStateWithLifecycle()
+     val lastfmSessionKey by AppSettings.lastfmSessionKey.collectAsStateWithLifecycle()
++    if (showKeys && lastfmSessionKey.isBlank()) LastfmSetup(apiKey, apiSecret) { showKeys = false }
+     val lastfmScrobbleEnabled by AppSettings.lastfmScrobbleEnabled.collectAsStateWithLifecycle()
+     val lastfmNowPlayingEnabled by AppSettings.lastfmNowPlaying.collectAsStateWithLifecycle()
+     val lastfmPrimaryArtistOnly by AppSettings.lastfmPrimaryArtistOnly.collectAsStateWithLifecycle()
+@@ -201,6 +206,18 @@ fun AccountAndScrobblingScreen(
+                     )
+                 }
+                 RowDivider()
++                if (lastfmSessionKey.isBlank()) {
++                    SettingsRow(
++                        icon = SfIcons.Tune, title = "Last.fm setup",
++                        subtitle = when {
++                            canLogin -> "Keys saved. Sign in below to scrobble."
++                            apiKey.isNotBlank() -> "Replay genre lookup configured. Add the shared secret for sign-in."
++                            else -> "Add your API key for Replay genres or configure scrobbling."
++                        },
++                        onClick = { showKeys = true },
++                    )
++                    RowDivider()
++                }
+                 SettingsRow(
+                     icon = SfIcons.History,
+                     title = "Last.fm",
+@@ -214,7 +231,7 @@ fun AccountAndScrobblingScreen(
+                             checked = lastfmEnabled,
+                             onCheckedChange = { checked ->
+                                 if (checked && lastfmSessionKey.isBlank()) {
+-                                    onOpenLastfmLogin()
++                                    if (canLogin) onOpenLastfmLogin() else showKeys = true
+                                 } else {
+                                     AppSettings.setLastfmEnabled(checked)
+                                 }
+@@ -229,7 +246,7 @@ fun AccountAndScrobblingScreen(
+                             AppSettings.setLastfmScrobbleEnabled(false)
+                             AppSettings.setLastfmNowPlaying(false)
+                         } else {
+-                            onOpenLastfmLogin()
++                            if (canLogin) onOpenLastfmLogin() else showKeys = true
+                         }
+                     },
+                 )
+diff --git a/app/src/main/java/com/music/bitchord/ui/screens/LastfmSetup.kt b/app/src/main/java/com/music/bitchord/ui/screens/LastfmSetup.kt
+new file mode 100644
+index 0000000..0af3fb8
+--- /dev/null
++++ b/app/src/main/java/com/music/bitchord/ui/screens/LastfmSetup.kt
+@@ -0,0 +1,54 @@
++package com.music.bitchord.ui.screens
++
++import androidx.compose.foundation.layout.*
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.verticalScroll
++import androidx.compose.material3.*
++import androidx.compose.runtime.*
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.text.input.PasswordVisualTransformation
++import androidx.compose.ui.unit.dp
++import com.music.bitchord.data.settings.AppSettings
++import com.music.bitchord.data.scrobbling.LastFM
++
++@Composable
++internal fun LastfmSetup(key: String, secret: String, close: () -> Unit) {
++    var entered by remember { mutableStateOf(key) }
++    var signing by remember { mutableStateOf(secret) }
++    var genres by remember { mutableStateOf(key.isNotBlank() && AppSettings.replayGenres.value) }
++    AlertDialog(
++        onDismissRequest = close,
++        title = { Text("Last.fm setup") },
++        text = {
++            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
++                Text("Use your own Last.fm API key for Replay genres. Add the matching shared secret to sign in and scrobble.")
++                OutlinedTextField(
++                    value = entered, onValueChange = { entered = it.trim() },
++                    label = { Text("API key") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
++                    visualTransformation = PasswordVisualTransformation(),
++                )
++                OutlinedTextField(
++                    value = signing, onValueChange = { signing = it.trim() },
++                    label = { Text("Shared secret (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
++                    visualTransformation = PasswordVisualTransformation(),
++                )
++                Text("Send artist names to Last.fm to look up genres for Replay")
++                Switch(checked = genres, onCheckedChange = { genres = it }, enabled = entered.isNotBlank())
++                if (key.isNotBlank()) TextButton(onClick = { entered = ""; signing = ""; genres = false }) {
++                    Text("Clear both fields")
++                }
++            }
++        },
++        confirmButton = {
++            TextButton(enabled = entered.isNotBlank() || signing.isBlank(), onClick = {
++                AppSettings.setReplayGenres(false)
++                AppSettings.setLastfmApiKey(entered)
++                AppSettings.setLastfmSecret(signing)
++                LastFM.configure(LastFM.DEFAULT_API_ENDPOINT, entered, signing, null)
++                AppSettings.setReplayGenres(entered.isNotBlank() && genres)
++                close()
++            }) { Text("Save") }
++        },
++        dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
++    )
++}
+diff --git a/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt b/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt
+index d70b3e0..e4776c3 100644
+--- a/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt
++++ b/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt
+@@ -540,10 +540,10 @@ fun SettingsScreen(
+                     // others at each sync — see [DirectSourceGate.isActive].
+                     SettingsSubRow(
+                         title = directSourceTitle,
+-                        checked = directSourceStream && !party.inParty,
++                        checked = directSourceStream,
+                         onCheckedChange = AppSettings::setDirectSourceStream,
+-                        subtitle = stringResource(R.string.direct_source_stream_in_party).takeIf { party.inParty },
+-                        enabled = !party.inParty,
++                        subtitle = "Saved for solo playback. Group playback preloads tracks to stay in sync.".takeIf { party.inParty },
++                        enabled = true,
+                     )
+                 }
+                 val onWifiTitle = stringResource(R.string.on_wifi)
+@@ -675,7 +675,7 @@ fun SettingsScreen(
+         if (shows(SettingsCategory.PLAYBACK)) SearchableSettingsGroup(
+             search,
+             header = stringResource(R.string.playback),
+-            footer = stringResource(R.string.bit_perfect_bypassed_footer).takeIf { bitPerfectReady },
++            footer = "You can edit effects now. Bit-perfect playback bypasses processing until you switch output.".takeIf { bitPerfectReady },
+         ) {
+             val outputPrecisionTitle = stringResource(R.string.output_precision)
+             row(outputPrecisionTitle, "pcm", "bit depth", "sample rate", "dac") {
+@@ -708,6 +708,16 @@ fun SettingsScreen(
+                     badge = stringResource(R.string.connected).takeIf { outputStatus.isUsb },
+                 )
+             }
++            if (bitPerfectMode != BitPerfectMode.OFF) {
++                row("Use processed playback", "Mochy", "effects", "bit-perfect", "equalizer") {
++                    SettingsRow(
++                        icon = SfIcons.GraphicEq,
++                        title = "Switch to processed playback",
++                        subtitle = "Tap to turn off bit-perfect output and use effects. The audio output may restart.",
++                        onClick = { AppSettings.setBitPerfectMode(BitPerfectMode.OFF) },
++                    )
++                }
++            }
+             val bitPerfectTitle = stringResource(R.string.bit_perfect_output)
+             row(bitPerfectTitle, "usb", "dac", "exclusive", "hi-res", "bitperfect") {
+                 // The mode and the device it names can both be long, so they
+@@ -853,7 +863,7 @@ fun SettingsScreen(
+                             subtitle = stringResource(R.string.automix_art_transition_subtitle),
+                             checked = artwork.artTransition,
+                             onCheckedChange = AppSettings::setAutoMixArtTransition,
+-                            enabled = !bitPerfectReady,
++                            enabled = true,
+                             subtitleEndPadding = 12.dp,
+                         )
+                         SettingsSubRow(
+@@ -861,7 +871,7 @@ fun SettingsScreen(
+                             subtitle = stringResource(R.string.automix_mini_art_transition_subtitle),
+                             checked = artwork.miniPlayerTransition,
+                             onCheckedChange = AppSettings::setAutoMixMiniPlayerTransition,
+-                            enabled = !bitPerfectReady,
++                            enabled = true,
+                             titleMaxLines = 2,
+                             subtitleEndPadding = 12.dp,
+                         )
+@@ -1008,6 +1018,16 @@ fun SettingsScreen(
+                     onClick = { AppSettings.setLiveWaveform(!checked) },
+                 )
+             }
++            if (bitPerfectReady) {
++                row("Effects profile", "Mochy", "8D", "reverb") {
++                    SettingsRow(
++                        icon = SfIcons.Waves,
++                        title = "Editing saved effects",
++                        subtitle = "Direct output keeps audio unchanged. Tap to switch to processed playback.",
++                        onClick = { AppSettings.setBitPerfectMode(BitPerfectMode.OFF) },
++                    )
++                }
++            }
+             row("Mochy 8D", "audio", "orbit") {
+                 val active by AppSettings.mochyOrbit.collectAsStateWithLifecycle()
+                 BypassedByBitPerfect(bitPerfectReady) {
+@@ -2564,56 +2584,10 @@ internal fun AccountCard(
+     }
+ }
+ 
+-/**
+- * A setting the bit-perfect output bypasses, faded and closed to touch while
+- * that output is ready. With the mode on but its DAC unplugged the setting
+- * works, and looks it.
+- *
+- * Only the touches that would change something are taken, so the page still
+- * scrolls when a swipe starts on one of these rows: the press and the
+- * release (no ripple, no click, no switch flip) and a sideways drag (no
+- * slider). A vertical drag is left alone, and the list's scrolling still
+- * starts from a press that was taken, so it scrolls as from any other row.
+- */
++// Controls edit the processed profile. The direct route never applies DSP.
+ @Composable
+ private fun BypassedByBitPerfect(bypassed: Boolean, content: @Composable () -> Unit) {
+-    val alpha by animateFloatAsState(if (bypassed) 0.38f else 1f, label = "bypassed")
+-    // A Column, not a Box: a row can be several stacked pieces (a title row
+-    // and its control), and a Box would draw them over one another.
+-    Column(
+-        Modifier
+-            .alpha(alpha)
+-            .then(
+-                if (bypassed) {
+-                    Modifier.pointerInput(Unit) {
+-                        awaitEachGesture {
+-                            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).consume()
+-                            var sideways: Boolean? = null
+-                            var travel = Offset.Zero
+-                            do {
+-                                val event = awaitPointerEvent(PointerEventPass.Initial)
+-                                event.changes.forEach { change ->
+-                                    when {
+-                                        change.changedToUpIgnoreConsumed() -> change.consume()
+-                                        change.positionChanged() -> {
+-                                            travel += change.positionChange()
+-                                            if (sideways == null && travel.getDistance() > viewConfiguration.touchSlop / 2) {
+-                                                sideways = abs(travel.x) > abs(travel.y)
+-                                            }
+-                                            if (sideways == true) change.consume()
+-                                        }
+-                                    }
+-                                }
+-                            } while (event.changes.any { it.pressed })
+-                        }
+-                    }
+-                } else {
+-                    Modifier
+-                },
+-            ),
+-    ) {
+-        content()
+-    }
++    Column(Modifier.alpha(if (bypassed) .83f else 1f)) { content() }
+ }
+ 
+ @Composable
+diff --git a/app/src/main/java/com/music/bitchord/ui/screens/SourcesScreen.kt b/app/src/main/java/com/music/bitchord/ui/screens/SourcesScreen.kt
+index 51048ef..13ba08f 100644
+--- a/app/src/main/java/com/music/bitchord/ui/screens/SourcesScreen.kt
++++ b/app/src/main/java/com/music/bitchord/ui/screens/SourcesScreen.kt
+@@ -201,6 +201,21 @@ fun SourcesScreen(
+             .padding(contentPadding),
+     ) {
+         SettingsPageTitle(stringResource(R.string.source))
++        if (cappedByQuality && configs.any { it.enabled && !ceiling.permits(it.kind) }) {
++            val cellular = metered == true
++            SettingsGroup(header = "Playback quality") {
++                SettingsRow(
++                    icon = SfIcons.Tune,
++                    title = if (cellular) "Allow lossless on mobile data" else "Allow lossless on Wi-Fi",
++                    subtitle = "Tap to enable sources limited by this quality setting. Lossless uses more data.",
++                    onClick = {
++                        if (cellular) AppSettings.setAudioQualityCellular(AudioQuality.LOSSLESS)
++                        else AppSettings.setAudioQualityWifi(AudioQuality.LOSSLESS)
++                    },
++                )
++            }
++        }
++
+ 
+         SettingsGroup(
+             header = stringResource(R.string.sources_order_header),
+diff --git a/app/src/main/res/values-b+zh+Hant/strings.xml b/app/src/main/res/values-b+zh+Hant/strings.xml
+index 0e714ff..fe8852c 100644
+--- a/app/src/main/res/values-b+zh+Hant/strings.xml
++++ b/app/src/main/res/values-b+zh+Hant/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Motion</string>
++    <string name="app_name">Resonance Studio</string>
+     <string name="playback_channel_name">正在播放</string>
+     <string name="download_channel_name">下載</string>
+     <string name="download_channel_description">正在儲存到你的音樂資料夾的歌曲</string>
+diff --git a/app/src/main/res/values-de/strings.xml b/app/src/main/res/values-de/strings.xml
+index 78af027..6330ba4 100644
+--- a/app/src/main/res/values-de/strings.xml
++++ b/app/src/main/res/values-de/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Motion</string>
++    <string name="app_name">Resonance Studio</string>
+     <string name="playback_channel_name">Wird wiedergegeben</string>
+     <string name="download_channel_name">Downloads</string>
+     <string name="download_channel_description">Songs, die in deinem Musikordner gespeichert werden</string>
+diff --git a/app/src/main/res/values-es/strings.xml b/app/src/main/res/values-es/strings.xml
+index 7fc4888..2144025 100644
+--- a/app/src/main/res/values-es/strings.xml
++++ b/app/src/main/res/values-es/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Motion</string>
++    <string name="app_name">Resonance Studio</string>
+     <string name="playback_channel_name">Reproduciendo</string>
+     <string name="download_channel_name">Descargas</string>
+     <string name="download_channel_description">Canciones guardadas en tu carpeta Música</string>
+diff --git a/app/src/main/res/values-fr/strings.xml b/app/src/main/res/values-fr/strings.xml
+index 4b49e8b..6cead12 100644
+--- a/app/src/main/res/values-fr/strings.xml
++++ b/app/src/main/res/values-fr/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Motion</string>
++    <string name="app_name">Resonance Studio</string>
+     <string name="playback_channel_name">Lecture en cours</string>
+     <string name="download_channel_name">Téléchargements</string>
+     <string name="download_channel_description">Chansons enregistrées dans votre dossier Musique</string>
+diff --git a/app/src/main/res/values-he/strings.xml b/app/src/main/res/values-he/strings.xml
+index ebd4498..3c6f436 100644
+--- a/app/src/main/res/values-he/strings.xml
++++ b/app/src/main/res/values-he/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version='1.0' encoding='utf-8'?>
+ <resources>
+-    <string name="app_name">Resonance Motion</string>
++    <string name="app_name">Resonance Studio</string>
+     <string name="playback_channel_name">מתנגן כעת</string>
+     <string name="download_channel_name">הורדות</string>
+     <string name="download_channel_description">שירים שנשמרים בתיקיית המוזיקה שלך</string>
+diff --git a/app/src/main/res/values-hi/strings.xml b/app/src/main/res/values-hi/strings.xml
+index c2015f3..0a59178 100644
+--- a/app/src/main/res/values-hi/strings.xml
++++ b/app/src/main/res/values-hi/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Motion</string>
++    <string name="app_name">Resonance Studio</string>
+     <string name="playback_channel_name">अभी चल रहा है</string>
+     <string name="download_channel_name">डाउनलोड</string>
+     <string name="download_channel_description">आपके संगीत फ़ोल्डर में सेव हो रहे गाने</string>
+diff --git a/app/src/main/res/values-id/strings.xml b/app/src/main/res/values-id/strings.xml
+index 2874abd..a691a3a 100644
+--- a/app/src/main/res/values-id/strings.xml
++++ b/app/src/main/res/values-id/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Motion</string>
++    <string name="app_name">Resonance Studio</string>
+     <string name="playback_channel_name">Sedang diputar</string>
+     <string name="download_channel_name">Unduhan</string>
+     <string name="download_channel_description">Lagu yang sedang disimpan ke folder Musik Anda</string>
+diff --git a/app/src/main/res/values-it/strings.xml b/app/src/main/res/values-it/strings.xml
+index 905b0dc..b3e25d7 100644
+--- a/app/src/main/res/values-it/strings.xml
++++ b/app/src/main/res/values-it/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Motion</string>
++    <string name="app_name">Resonance Studio</string>
+     <string name="playback_channel_name">In riproduzione</string>
+     <string name="download_channel_name">Download</string>
+     <string name="download_channel_description">Brani salvati nella tua cartella Musica</string>
+diff --git a/app/src/main/res/values-ja/strings.xml b/app/src/main/res/values-ja/strings.xml
+index 04de2de..1d4034c 100644
+--- a/app/src/main/res/values-ja/strings.xml
++++ b/app/src/main/res/values-ja/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Motion</string>
++    <string name="app_name">Resonance Studio</string>
+     <string name="playback_channel_name">再生中</string>
+     <string name="download_channel_name">ダウンロード</string>
+     <string name="download_channel_description">ミュージックフォルダに保存中の曲</string>
+diff --git a/app/src/main/res/values-ko/strings.xml b/app/src/main/res/values-ko/strings.xml
+index 0fa5581..71fa06c 100644
+--- a/app/src/main/res/values-ko/strings.xml
++++ b/app/src/main/res/values-ko/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Motion</string>
++    <string name="app_name">Resonance Studio</string>
+     <string name="playback_channel_name">지금 재생 중</string>
+     <string name="download_channel_name">다운로드</string>
+     <string name="download_channel_description">음악 폴더에 저장하는 중인 곡</string>
+diff --git a/app/src/main/res/values-pl/strings.xml b/app/src/main/res/values-pl/strings.xml
+index bf1c8b5..91b35d3 100644
+--- a/app/src/main/res/values-pl/strings.xml
++++ b/app/src/main/res/values-pl/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version='1.0' encoding='utf-8'?>
+ <resources>
+-    <string name="app_name">Resonance Motion</string>
++    <string name="app_name">Resonance Studio</string>
+     <string name="playback_channel_name">Teraz gra</string>
+     <string name="download_channel_name">Pobrane</string>
+     <string name="download_channel_description">Utwory są zapisywane do folderu Muzyka</string>
+diff --git a/app/src/main/res/values-pt/strings.xml b/app/src/main/res/values-pt/strings.xml
+index a5a1f9d..2a1cdbc 100644
+--- a/app/src/main/res/values-pt/strings.xml
++++ b/app/src/main/res/values-pt/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version='1.0' encoding='utf-8'?>
+ <resources>
+-    <string name="app_name">Resonance Motion</string>
++    <string name="app_name">Resonance Studio</string>
+     <string name="playback_channel_name">Tocando agora</string>
+     <string name="download_channel_name">Downloads</string>
+     <string name="download_channel_description">Músicas sendo salvas na sua pasta de Música</string>
+diff --git a/app/src/main/res/values-ru/strings.xml b/app/src/main/res/values-ru/strings.xml
+index 65bfa83..c625e5a 100644
+--- a/app/src/main/res/values-ru/strings.xml
++++ b/app/src/main/res/values-ru/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Motion</string>
++    <string name="app_name">Resonance Studio</string>
+     <string name="playback_channel_name">Сейчас играет</string>
+     <string name="download_channel_name">Загрузки</string>
+     <string name="download_channel_description">Песни сохраняются в папку «Музыка»</string>
+diff --git a/app/src/main/res/values-th/strings.xml b/app/src/main/res/values-th/strings.xml
+index ab0dd28..56dc54f 100644
+--- a/app/src/main/res/values-th/strings.xml
++++ b/app/src/main/res/values-th/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Motion</string>
++    <string name="app_name">Resonance Studio</string>
+     <string name="playback_channel_name">กำลังเล่น</string>
+     <string name="download_channel_name">การดาวน์โหลด</string>
+     <string name="download_channel_description">เพลงที่กำลังบันทึกลงในโฟลเดอร์เพลงของคุณ</string>
+diff --git a/app/src/main/res/values-tr/strings.xml b/app/src/main/res/values-tr/strings.xml
+index afe1ab0..d67a2cd 100644
+--- a/app/src/main/res/values-tr/strings.xml
++++ b/app/src/main/res/values-tr/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Motion</string>
++    <string name="app_name">Resonance Studio</string>
+     <string name="playback_channel_name">Şu an çalıyor</string>
+     <string name="download_channel_name">İndirmeler</string>
+     <string name="download_channel_description">Müzik klasörüne kaydedilen şarkılar</string>
+diff --git a/app/src/main/res/values-vi/strings.xml b/app/src/main/res/values-vi/strings.xml
+index a12b180..dec2de6 100644
+--- a/app/src/main/res/values-vi/strings.xml
++++ b/app/src/main/res/values-vi/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name">Resonance Motion</string>
++    <string name="app_name">Resonance Studio</string>
+     <string name="playback_channel_name">Đang phát</string>
+     <string name="download_channel_name">Tải xuống</string>
+     <string name="download_channel_description">Các bài hát đang được lưu vào thư mục Nhạc của bạn</string>
+diff --git a/app/src/main/res/values-zh-rHK/strings.xml b/app/src/main/res/values-zh-rHK/strings.xml
+index 1bf6c14..ac6e1fd 100644
+--- a/app/src/main/res/values-zh-rHK/strings.xml
++++ b/app/src/main/res/values-zh-rHK/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Motion</string>
++    <string name="app_name">Resonance Studio</string>
+     <string name="playback_channel_name">正在播放</string>
+     <string name="download_channel_name">下載</string>
+     <string name="download_channel_description">正在儲存到你的音樂資料夾的歌曲</string>
+diff --git a/app/src/main/res/values-zh-rTW/strings.xml b/app/src/main/res/values-zh-rTW/strings.xml
+index ddb6574..53dc8cb 100644
+--- a/app/src/main/res/values-zh-rTW/strings.xml
++++ b/app/src/main/res/values-zh-rTW/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Motion</string>
++    <string name="app_name">Resonance Studio</string>
+     <string name="playback_channel_name">正在播放</string>
+     <string name="download_channel_name">下載</string>
+     <string name="download_channel_description">正在儲存到你的音樂資料夾的歌曲</string>
+diff --git a/app/src/main/res/values-zh/strings.xml b/app/src/main/res/values-zh/strings.xml
+index d11abb8..ea7f8ce 100644
+--- a/app/src/main/res/values-zh/strings.xml
++++ b/app/src/main/res/values-zh/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Motion</string>
++    <string name="app_name">Resonance Studio</string>
+     <string name="playback_channel_name">正在播放</string>
+     <string name="download_channel_name">下载</string>
+     <string name="download_channel_description">正在保存到你的音乐文件夹的歌曲</string>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 2905f1d..1dfe1b1 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Motion</string>
++    <string name="app_name">Resonance Studio</string>
+     <string name="playback_channel_name">Now playing</string>
+     <string name="download_channel_name">Downloads</string>
+     <string name="download_channel_description">Songs being saved to your Music folder</string>
