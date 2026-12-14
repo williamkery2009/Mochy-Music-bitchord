@@ -92,4 +92,5 @@ adb shell pidof "$app"
 adb logcat -d -s System.out:I >proof/$1/core-renderer.txt
 grep -q "state=PLAYING" proof/$1/core-session.txt
 grep -F "ResonanceHRTF channels=6 rate=48000" proof/$1/core-renderer.txt
+adb shell dumpsys gfxinfo "$app" framestats >proof/$1/timing.txt
 adb shell am force-stop "$app"

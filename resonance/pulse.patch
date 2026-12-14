@@ -1,0 +1,686 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 7f01fcb..4195696 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -86,13 +86,13 @@ android {
+     }
+ 
+     defaultConfig {
+-        applicationId = "app.williamkery.resonance.flow"
++        applicationId = "app.williamkery.resonance.pulse"
+         // 26 keeps reach wide; real-time blur (RenderEffect) kicks in on API 31+,
+         // Haze falls back to a translucent scrim below that.
+         minSdk = 26
+         targetSdk = 36
+         versionCode = rootProject.extra["bitchordVersionCode"] as Int
+-        versionName = "0.7.0-flow"
++        versionName = "0.8.0-pulse"
+ 
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+ 
+diff --git a/app/src/main/java/com/music/bitchord/MainActivity.kt b/app/src/main/java/com/music/bitchord/MainActivity.kt
+index c57d068..2f165ba 100644
+--- a/app/src/main/java/com/music/bitchord/MainActivity.kt
++++ b/app/src/main/java/com/music/bitchord/MainActivity.kt
+@@ -3232,6 +3232,8 @@ private fun BitChordApp(
+                             )
+                         } else if (pageRoute == AppRoute.Sources) {
+                             SourcesScreen(
++                                forceController = controller,
++                                forceSong = player.song,
+                                 contentPadding = listPadding,
+                                 onEditSource = { editingSource = it },
+                                 onChooseSourceQuality = { choosingSourceQuality = it },
+diff --git a/app/src/main/java/com/music/bitchord/ResonanceMeter.kt b/app/src/main/java/com/music/bitchord/ResonanceMeter.kt
+index 9ff387c..8d53447 100644
+--- a/app/src/main/java/com/music/bitchord/ResonanceMeter.kt
++++ b/app/src/main/java/com/music/bitchord/ResonanceMeter.kt
+@@ -26,17 +26,23 @@ internal fun ResonanceMeter(window: Window, modifier: Modifier) {
+         val thread = HandlerThread("Resonance metrics").apply { start() }
+         var frames = 0
+         var total = 0L
+-        var peak = 0L
++        var late = 0
++        val samples = LongArray(60)
+         val listener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
+             val duration = metrics.getMetric(FrameMetrics.TOTAL_DURATION)
+             if (duration > 0) {
+                 total += duration
+-                peak = maxOf(peak, duration)
+-                if (++frames == 30) {
+-                    readout = "Avg ${(total + 15000000L) / 30000000L} · Max ${(peak + 500000L) / 1000000L} ms"
++                samples[frames] = duration
++                val deadline = if (android.os.Build.VERSION.SDK_INT >= 31)
++                    metrics.getMetric(FrameMetrics.DEADLINE) else -1L
++                if (deadline > 0 && duration > deadline) late++
++                if (++frames == samples.size) {
++                    samples.sort()
++                    val budget = if (deadline > 0) " · Late $late/60" else ""
++                    readout = "Avg ${(total / frames + 500000L) / 1000000L} · P95 ${(samples[56] + 500000L) / 1000000L} ms$budget"
+                     frames = 0
+                     total = 0L
+-                    peak = 0L
++                    late = 0
+                 }
+             }
+         }
+diff --git a/app/src/main/java/com/music/bitchord/playback/AudioCache.kt b/app/src/main/java/com/music/bitchord/playback/AudioCache.kt
+index b6125b1..649a478 100644
+--- a/app/src/main/java/com/music/bitchord/playback/AudioCache.kt
++++ b/app/src/main/java/com/music/bitchord/playback/AudioCache.kt
+@@ -483,7 +483,8 @@ object AudioCache {
+                     // shared one may hold the Atmos mix the addon used to send
+                     // for it — see [SourceResolver.MIX_PARAM].
+                     val stereo = uri.getQueryParameter(SourceResolver.MIX_PARAM) == SourceResolver.MIX_STEREO
+-                    val base = if (stereo) "$source|$track#stereo" else "$source|$track"
++                    val base = (if (stereo) "$source|$track#stereo" else "$source|$track") +
++                        (uri.getQueryParameter("force")?.let { "#force-$it" } ?: "")
+                     QualityUpgrade.cacheTag(uri)?.let { "$base#$it" } ?: base
+                 } else {
+                     null
+diff --git a/app/src/main/java/com/music/bitchord/playback/ForcePlay.kt b/app/src/main/java/com/music/bitchord/playback/ForcePlay.kt
+new file mode 100644
+index 0000000..ab10d1d
+--- /dev/null
++++ b/app/src/main/java/com/music/bitchord/playback/ForcePlay.kt
+@@ -0,0 +1,63 @@
++package com.music.bitchord.playback
++
++import android.net.Uri
++import android.os.SystemClock
++import androidx.media3.common.MediaItem
++import com.music.bitchord.data.model.Song
++import com.music.bitchord.data.sources.*
++import kotlinx.coroutines.withTimeoutOrNull
++import java.util.UUID
++
++/** A selection belongs to one queue entry. Never persist credentials or resolved URLs. */
++internal object ForcePlay {
++    private data class Prepared(val uri: Uri, val stream: SourceStream, val time: Long)
++    @Volatile private var pending: Prepared? = null
++
++    fun selected(uri: Uri?): Boolean = uri?.scheme == "bitchord" &&
++        uri.authority == "source" && !uri.getQueryParameter("force").isNullOrEmpty()
++
++    suspend fun resolve(uri: Uri): SourceStream? {
++        val id = uri.getQueryParameter("s") ?: return null
++        val track = uri.getQueryParameter("t") ?: return null
++        val source = SourceRegistry.activeForPlayback().firstOrNull { it.configId == id } ?: return null
++        val cached = pending
++        if (cached?.uri == uri && SystemClock.elapsedRealtime() - cached.time < 60_000L) return cached.stream
++        val request = SourceResolver.requestForNow()
++        val stream = if (source is AddonSource) {
++            source.stream(track, request, stereoOnly = uri.getQueryParameter("mix") == SourceResolver.MIX_STEREO)
++        } else source.stream(track, request)
++        return stream?.copy(sourceConfigId = id)
++    }
++
++    suspend fun prepare(song: Song, id: String): MediaItem? = withTimeoutOrNull(22_000L) {
++        val source = SourceRegistry.activeForPlayback().firstOrNull { it.configId == id }
++            ?: return@withTimeoutOrNull null
++        val key = SourceRegistry.parseTrackKey(song.videoId)
++        val target = TrackMatcher.targetOf(song)
++        val match = when {
++            key?.first == id -> song
++            source.kind == SourceKind.YOUTUBE && key == null &&
++                song.videoId.matches(Regex("[A-Za-z0-9_-]{11}")) -> song
++            else -> {
++                var found: Song? = null
++                for (query in TrackMatcher.queries(target)) {
++                    val rows = source.search(query, limit = 15, request = SourceResolver.requestForNow(), target = target)
++                    found = TrackMatcher.ranked(rows, target).firstOrNull()
++                    if (found != null) break
++                }
++                found ?: return@withTimeoutOrNull null
++            }
++        }
++        val track = SourceRegistry.parseTrackKey(match.videoId)?.second ?: match.videoId
++        val uri = Uri.parse(SourceRegistry.trackUri(id, track)).buildUpon()
++            .appendQueryParameter("n", match.title)
++            .appendQueryParameter("a", match.artist)
++            .appendQueryParameter("mix", SourceResolver.mixOf(match.sourceQuality))
++            .appendQueryParameter("force", UUID.randomUUID().toString()).build()
++        val stream = resolve(uri) ?: return@withTimeoutOrNull null
++        pending = Prepared(uri, stream, SystemClock.elapsedRealtime())
++        match.copy(videoId = SourceRegistry.trackKey(id, track), localUri = null, localPath = null)
++            .toMediaItem().buildUpon().setUri(uri)
++            .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(uri).build()).build()
++    }
++}
+diff --git a/app/src/main/java/com/music/bitchord/playback/PlaybackService.kt b/app/src/main/java/com/music/bitchord/playback/PlaybackService.kt
+index 8fa17a4..bf1bf23 100644
+--- a/app/src/main/java/com/music/bitchord/playback/PlaybackService.kt
++++ b/app/src/main/java/com/music/bitchord/playback/PlaybackService.kt
+@@ -1574,7 +1574,9 @@ class PlaybackService : MediaLibraryService() {
+                     dataSpec.uri.getQueryParameter(DIRECT_YOUTUBE_PARAMETER) == "1"
+                 val stream = runBlocking(about) {
+                     withTimeout(RESOLVE_TIMEOUT_MS) {
+-                        if (directYouTube) {
++                        if (ForcePlay.selected(dataSpec.uri)) {
++                            ForcePlay.resolve(dataSpec.uri)
++                        } else if (directYouTube) {
+                             SourceResolver.youtubeFallback(SourceResolver.targetIn(dataSpec.uri))
+                         } else {
+                             SourceResolver.resolve(dataSpec.uri)
+@@ -1605,7 +1607,7 @@ class PlaybackService : MediaLibraryService() {
+                 return@Resolver dataSpec.buildUpon()
+                     .setUri(Uri.parse(stream.url))
+                     .setHttpRequestHeaders(
+-                        if (directYouTube) StreamResolver.mediaHeadersFor(stream.url)
++                        if (directYouTube || SourceRegistry.config(configId.orEmpty())?.kind == com.music.bitchord.data.sources.SourceKind.YOUTUBE) StreamResolver.mediaHeadersFor(stream.url)
+                         else stream.headers,
+                     )
+                     .build()
+@@ -4777,6 +4779,10 @@ class PlaybackService : MediaLibraryService() {
+         ) {
+             return
+         }
++        if (ForcePlay.selected(uri)) {
++            android.widget.Toast.makeText(this, "Selected source failed. Choose another in Sources.", android.widget.Toast.LENGTH_LONG).show()
++            return
++        }
+         // An addon/JioSaavn stream gets one chance. If it fails after selection,
+         // retrying the ordinary item only lets the same deterministic lookup win
+         // again. Rebuild it as an explicit YouTube request instead. This also
+@@ -5308,6 +5314,7 @@ class PlaybackService : MediaLibraryService() {
+         val item = player.currentMediaItem ?: return
+         val mediaId = item.mediaId
+         val uri = item.localConfiguration?.uri
++        if (ForcePlay.selected(uri)) return
+         val alreadyPending = QualityUpgrade.isPending(mediaId)
+         val shelved = QualityUpgrade.shelvedFor(mediaId)
+         if (shelved == null && !alreadyPending && !QualityUpgrade.couldStillUpgrade(mediaId, uri)) return
+@@ -5430,6 +5437,7 @@ class PlaybackService : MediaLibraryService() {
+     private fun upgradeQualityNow() {
+         val player = player ?: return
+         val mediaId = player.currentMediaItem?.mediaId ?: return
++        if (ForcePlay.selected(player.currentMediaItem?.localConfiguration?.uri)) return
+         // Do not charge the manual cooldown for a command that merely arrived
+         // while this track's automatic or manual upgrade was already running.
+         // The UI disables the row too, but the service is the authoritative
+@@ -10270,6 +10278,9 @@ class PlaybackService : MediaLibraryService() {
+                         local.forEach { songCache[it.videoId] = it }
+                         resolved.addAll(local.map { it.toMediaItem() })
+                     }
++                    ForcePlay.selected(item.requestMetadata.mediaUri) -> {
++                        resolved.add(item.buildUpon().setUri(item.requestMetadata.mediaUri).build())
++                    }
+                     songCache.containsKey(id) -> {
+                         resolved.add(songCache[id]!!.toMediaItem())
+                     }
+diff --git a/app/src/main/java/com/music/bitchord/ui/player/PlayerSheetMotion.kt b/app/src/main/java/com/music/bitchord/ui/player/PlayerSheetMotion.kt
+index 5c48ddc..b08235b 100644
+--- a/app/src/main/java/com/music/bitchord/ui/player/PlayerSheetMotion.kt
++++ b/app/src/main/java/com/music/bitchord/ui/player/PlayerSheetMotion.kt
+@@ -1,6 +1,8 @@
+ package com.music.bitchord.ui.player
+ 
+ import android.view.Window
++import com.music.bitchord.data.settings.AppSettings
++import com.music.bitchord.ui.performance.resolvePerformanceRefreshRate
+ import android.view.WindowManager
+ import androidx.compose.animation.core.Spring
+ import androidx.compose.animation.core.animate
+@@ -211,6 +213,16 @@ class PlayerSheetMotion(
+      */
+     fun attachWindow(window: Window?) {
+         this.window = window ?: return
++        // ModalBottomSheet has its own window and cannot inherit the activity vote.
++        if (AppSettings.highPerformanceMode.value) {
++            val view = window.decorView
++            val hz = view.display.resolvePerformanceRefreshRate(AppSettings.performanceRefreshRate.value)
++            window.attributes = window.attributes.apply { preferredRefreshRate = hz.toFloat() }
++            if (android.os.Build.VERSION.SDK_INT >= 35) {
++                window.setFrameRatePowerSavingsBalanced(false)
++                view.requestedFrameRate = hz.toFloat()
++            }
++        }
+         windowAnimations = window.attributes.windowAnimations
+         window.setWindowAnimations(0)
+         windowRestore?.cancel()
+diff --git a/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt b/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt
+index b2f90d1..ef52c90 100644
+--- a/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt
++++ b/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt
+@@ -1665,7 +1665,7 @@ fun SettingsScreen(
+                 val visible by AppSettings.frameMeter.collectAsStateWithLifecycle()
+                 SettingsRow(
+                     icon = SfIcons.Performance, title = "Frame time",
+-                    subtitle = "Average and slowest render time per 30 app frames",
++                    subtitle = "Average, 95th percentile and missed deadlines per 60 frames",
+                     trailing = { IosSwitch(checked = visible, onCheckedChange = AppSettings::setFrameMeter) },
+                     onClick = { AppSettings.setFrameMeter(!visible) },
+                 )
+diff --git a/app/src/main/java/com/music/bitchord/ui/screens/SourcesScreen.kt b/app/src/main/java/com/music/bitchord/ui/screens/SourcesScreen.kt
+index 13ba08f..4c3e563 100644
+--- a/app/src/main/java/com/music/bitchord/ui/screens/SourcesScreen.kt
++++ b/app/src/main/java/com/music/bitchord/ui/screens/SourcesScreen.kt
+@@ -98,6 +98,8 @@ import kotlin.math.roundToInt
+  */
+ @Composable
+ fun SourcesScreen(
++    forceController: androidx.media3.session.MediaController? = null,
++    forceSong: com.music.bitchord.data.model.Song? = null,
+     contentPadding: PaddingValues,
+     /**
+      * Asks the activity to open the editor for a source — or for a new one,
+@@ -201,6 +203,67 @@ fun SourcesScreen(
+             .padding(contentPadding),
+     ) {
+         SettingsPageTitle(stringResource(R.string.source))
++        val forceScope = rememberCoroutineScope()
++        var busySource by remember { mutableStateOf<String?>(null) }
++        var forceNote by remember(forceSong?.videoId) { mutableStateOf<String?>(null) }
++        SettingsGroup(
++            header = "Force Play",
++            footer = forceNote ?: "Restart the current track on one source. The rest of the queue stays in place.",
++        ) {
++            val available = SourceRegistry.activeForPlayback().map { it.configId }
++            configs.forEach { config ->
++                val allowed = config.id in available
++                SettingsRow(
++                    icon = SfIcons.GraphicEq,
++                    title = config.displayName,
++                    enabled = allowed && forceSong != null && forceController != null && busySource == null,
++                    subtitle = when {
++                        busySource == config.id -> "Finding a match…"
++                        !config.enabled -> "Enable this source below"
++                        !allowed -> "Check connection quality, sign-in or output requirements"
++                        forceSong == null -> "Play a song first"
++                        else -> "Force Play • " + forceSong.title
++                    },
++                    onClick = {
++                        val c = forceController
++                        val song = forceSong
++                        if (c != null && song != null && busySource == null && allowed) {
++                            val index = c.currentMediaItemIndex
++                            val before = c.currentMediaItem
++                            busySource = config.id
++                            forceNote = null
++                            forceScope.launch {
++                                try {
++                                    val item = withContext(kotlinx.coroutines.Dispatchers.IO) {
++                                        com.music.bitchord.playback.ForcePlay.prepare(song, config.id)
++                                    }
++                                    when {
++                                        item == null -> forceNote = "No playable match on " + config.displayName
++                                        index < 0 || c.currentMediaItemIndex != index || before != c.currentMediaItem ||
++                                            before?.mediaId != song.videoId -> forceNote = "Track changed. Try again."
++                                        SourceRegistry.activeForPlayback().none { it.configId == config.id } ->
++                                            forceNote = "Source unavailable"
++                                        else -> {
++                                            c.replaceMediaItem(index, item)
++                                            c.seekTo(index, 0L)
++                                            c.prepare()
++                                            c.play()
++                                            forceNote = "Requested " + config.displayName
++                                        }
++                                    }
++                                } catch (e: kotlinx.coroutines.CancellationException) {
++                                    throw e
++                                } catch (_: Exception) {
++                                    forceNote = "Could not open " + config.displayName
++                                } finally {
++                                    busySource = null
++                                }
++                            }
++                        }
++                    },
++                )
++            }
++        }
+         if (cappedByQuality && configs.any { it.enabled && !ceiling.permits(it.kind) }) {
+             val cellular = metered == true
+             SettingsGroup(header = "Playback quality") {
+diff --git a/app/src/main/res/values-b+zh+Hant/strings.xml b/app/src/main/res/values-b+zh+Hant/strings.xml
+index fd1d393..97ddc4d 100644
+--- a/app/src/main/res/values-b+zh+Hant/strings.xml
++++ b/app/src/main/res/values-b+zh+Hant/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Flow</string>
++    <string name="app_name">Resonance Pulse</string>
+     <string name="playback_channel_name">正在播放</string>
+     <string name="download_channel_name">下載</string>
+     <string name="download_channel_description">正在儲存到你的音樂資料夾的歌曲</string>
+diff --git a/app/src/main/res/values-de/strings.xml b/app/src/main/res/values-de/strings.xml
+index 60c6863..77ec132 100644
+--- a/app/src/main/res/values-de/strings.xml
++++ b/app/src/main/res/values-de/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Flow</string>
++    <string name="app_name">Resonance Pulse</string>
+     <string name="playback_channel_name">Wird wiedergegeben</string>
+     <string name="download_channel_name">Downloads</string>
+     <string name="download_channel_description">Songs, die in deinem Musikordner gespeichert werden</string>
+diff --git a/app/src/main/res/values-es/strings.xml b/app/src/main/res/values-es/strings.xml
+index 5770f90..0405ebe 100644
+--- a/app/src/main/res/values-es/strings.xml
++++ b/app/src/main/res/values-es/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Flow</string>
++    <string name="app_name">Resonance Pulse</string>
+     <string name="playback_channel_name">Reproduciendo</string>
+     <string name="download_channel_name">Descargas</string>
+     <string name="download_channel_description">Canciones guardadas en tu carpeta Música</string>
+diff --git a/app/src/main/res/values-fr/strings.xml b/app/src/main/res/values-fr/strings.xml
+index d901cdd..af5a96f 100644
+--- a/app/src/main/res/values-fr/strings.xml
++++ b/app/src/main/res/values-fr/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Flow</string>
++    <string name="app_name">Resonance Pulse</string>
+     <string name="playback_channel_name">Lecture en cours</string>
+     <string name="download_channel_name">Téléchargements</string>
+     <string name="download_channel_description">Chansons enregistrées dans votre dossier Musique</string>
+diff --git a/app/src/main/res/values-he/strings.xml b/app/src/main/res/values-he/strings.xml
+index 1cdcc0a..b9ef4bf 100644
+--- a/app/src/main/res/values-he/strings.xml
++++ b/app/src/main/res/values-he/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version='1.0' encoding='utf-8'?>
+ <resources>
+-    <string name="app_name">Resonance Flow</string>
++    <string name="app_name">Resonance Pulse</string>
+     <string name="playback_channel_name">מתנגן כעת</string>
+     <string name="download_channel_name">הורדות</string>
+     <string name="download_channel_description">שירים שנשמרים בתיקיית המוזיקה שלך</string>
+diff --git a/app/src/main/res/values-hi/strings.xml b/app/src/main/res/values-hi/strings.xml
+index 85c33fc..3e69aa2 100644
+--- a/app/src/main/res/values-hi/strings.xml
++++ b/app/src/main/res/values-hi/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Flow</string>
++    <string name="app_name">Resonance Pulse</string>
+     <string name="playback_channel_name">अभी चल रहा है</string>
+     <string name="download_channel_name">डाउनलोड</string>
+     <string name="download_channel_description">आपके संगीत फ़ोल्डर में सेव हो रहे गाने</string>
+diff --git a/app/src/main/res/values-id/strings.xml b/app/src/main/res/values-id/strings.xml
+index a454f63..0e850be 100644
+--- a/app/src/main/res/values-id/strings.xml
++++ b/app/src/main/res/values-id/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Flow</string>
++    <string name="app_name">Resonance Pulse</string>
+     <string name="playback_channel_name">Sedang diputar</string>
+     <string name="download_channel_name">Unduhan</string>
+     <string name="download_channel_description">Lagu yang sedang disimpan ke folder Musik Anda</string>
+diff --git a/app/src/main/res/values-it/strings.xml b/app/src/main/res/values-it/strings.xml
+index 8a139be..d28e161 100644
+--- a/app/src/main/res/values-it/strings.xml
++++ b/app/src/main/res/values-it/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Flow</string>
++    <string name="app_name">Resonance Pulse</string>
+     <string name="playback_channel_name">In riproduzione</string>
+     <string name="download_channel_name">Download</string>
+     <string name="download_channel_description">Brani salvati nella tua cartella Musica</string>
+diff --git a/app/src/main/res/values-ja/strings.xml b/app/src/main/res/values-ja/strings.xml
+index 17d24f4..57591d2 100644
+--- a/app/src/main/res/values-ja/strings.xml
++++ b/app/src/main/res/values-ja/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Flow</string>
++    <string name="app_name">Resonance Pulse</string>
+     <string name="playback_channel_name">再生中</string>
+     <string name="download_channel_name">ダウンロード</string>
+     <string name="download_channel_description">ミュージックフォルダに保存中の曲</string>
+diff --git a/app/src/main/res/values-ko/strings.xml b/app/src/main/res/values-ko/strings.xml
+index cbe1226..609513c 100644
+--- a/app/src/main/res/values-ko/strings.xml
++++ b/app/src/main/res/values-ko/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Flow</string>
++    <string name="app_name">Resonance Pulse</string>
+     <string name="playback_channel_name">지금 재생 중</string>
+     <string name="download_channel_name">다운로드</string>
+     <string name="download_channel_description">음악 폴더에 저장하는 중인 곡</string>
+diff --git a/app/src/main/res/values-pl/strings.xml b/app/src/main/res/values-pl/strings.xml
+index 0acb823..bb1c5eb 100644
+--- a/app/src/main/res/values-pl/strings.xml
++++ b/app/src/main/res/values-pl/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version='1.0' encoding='utf-8'?>
+ <resources>
+-    <string name="app_name">Resonance Flow</string>
++    <string name="app_name">Resonance Pulse</string>
+     <string name="playback_channel_name">Teraz gra</string>
+     <string name="download_channel_name">Pobrane</string>
+     <string name="download_channel_description">Utwory są zapisywane do folderu Muzyka</string>
+diff --git a/app/src/main/res/values-pt/strings.xml b/app/src/main/res/values-pt/strings.xml
+index 3bdb83f..f6ef15e 100644
+--- a/app/src/main/res/values-pt/strings.xml
++++ b/app/src/main/res/values-pt/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version='1.0' encoding='utf-8'?>
+ <resources>
+-    <string name="app_name">Resonance Flow</string>
++    <string name="app_name">Resonance Pulse</string>
+     <string name="playback_channel_name">Tocando agora</string>
+     <string name="download_channel_name">Downloads</string>
+     <string name="download_channel_description">Músicas sendo salvas na sua pasta de Música</string>
+diff --git a/app/src/main/res/values-ru/strings.xml b/app/src/main/res/values-ru/strings.xml
+index 46126ae..f1f8a3c 100644
+--- a/app/src/main/res/values-ru/strings.xml
++++ b/app/src/main/res/values-ru/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Flow</string>
++    <string name="app_name">Resonance Pulse</string>
+     <string name="playback_channel_name">Сейчас играет</string>
+     <string name="download_channel_name">Загрузки</string>
+     <string name="download_channel_description">Песни сохраняются в папку «Музыка»</string>
+diff --git a/app/src/main/res/values-th/strings.xml b/app/src/main/res/values-th/strings.xml
+index 56a0cf7..42a528d 100644
+--- a/app/src/main/res/values-th/strings.xml
++++ b/app/src/main/res/values-th/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Flow</string>
++    <string name="app_name">Resonance Pulse</string>
+     <string name="playback_channel_name">กำลังเล่น</string>
+     <string name="download_channel_name">การดาวน์โหลด</string>
+     <string name="download_channel_description">เพลงที่กำลังบันทึกลงในโฟลเดอร์เพลงของคุณ</string>
+diff --git a/app/src/main/res/values-tr/strings.xml b/app/src/main/res/values-tr/strings.xml
+index 9e0f640..dc6a71a 100644
+--- a/app/src/main/res/values-tr/strings.xml
++++ b/app/src/main/res/values-tr/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Flow</string>
++    <string name="app_name">Resonance Pulse</string>
+     <string name="playback_channel_name">Şu an çalıyor</string>
+     <string name="download_channel_name">İndirmeler</string>
+     <string name="download_channel_description">Müzik klasörüne kaydedilen şarkılar</string>
+diff --git a/app/src/main/res/values-vi/strings.xml b/app/src/main/res/values-vi/strings.xml
+index 4f5b41b..b46f78c 100644
+--- a/app/src/main/res/values-vi/strings.xml
++++ b/app/src/main/res/values-vi/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name">Resonance Flow</string>
++    <string name="app_name">Resonance Pulse</string>
+     <string name="playback_channel_name">Đang phát</string>
+     <string name="download_channel_name">Tải xuống</string>
+     <string name="download_channel_description">Các bài hát đang được lưu vào thư mục Nhạc của bạn</string>
+diff --git a/app/src/main/res/values-zh-rHK/strings.xml b/app/src/main/res/values-zh-rHK/strings.xml
+index f3fd499..f315737 100644
+--- a/app/src/main/res/values-zh-rHK/strings.xml
++++ b/app/src/main/res/values-zh-rHK/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Flow</string>
++    <string name="app_name">Resonance Pulse</string>
+     <string name="playback_channel_name">正在播放</string>
+     <string name="download_channel_name">下載</string>
+     <string name="download_channel_description">正在儲存到你的音樂資料夾的歌曲</string>
+diff --git a/app/src/main/res/values-zh-rTW/strings.xml b/app/src/main/res/values-zh-rTW/strings.xml
+index 1567a41..3dcceb4 100644
+--- a/app/src/main/res/values-zh-rTW/strings.xml
++++ b/app/src/main/res/values-zh-rTW/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Flow</string>
++    <string name="app_name">Resonance Pulse</string>
+     <string name="playback_channel_name">正在播放</string>
+     <string name="download_channel_name">下載</string>
+     <string name="download_channel_description">正在儲存到你的音樂資料夾的歌曲</string>
+diff --git a/app/src/main/res/values-zh/strings.xml b/app/src/main/res/values-zh/strings.xml
+index 8f1452a..ecd1507 100644
+--- a/app/src/main/res/values-zh/strings.xml
++++ b/app/src/main/res/values-zh/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Flow</string>
++    <string name="app_name">Resonance Pulse</string>
+     <string name="playback_channel_name">正在播放</string>
+     <string name="download_channel_name">下载</string>
+     <string name="download_channel_description">正在保存到你的音乐文件夹的歌曲</string>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 26bcebf..1796295 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Flow</string>
++    <string name="app_name">Resonance Pulse</string>
+     <string name="playback_channel_name">Now playing</string>
+     <string name="download_channel_name">Downloads</string>
+     <string name="download_channel_description">Songs being saved to your Music folder</string>
+diff --git a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/ArtworkMeshBackdrop.kt b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/ArtworkMeshBackdrop.kt
+index b148859..b2b75ba 100644
+--- a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/ArtworkMeshBackdrop.kt
++++ b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/ArtworkMeshBackdrop.kt
+@@ -55,6 +55,8 @@ import com.music.bitchord.data.model.artworkAt
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.coroutineScope
+ import kotlinx.coroutines.delay
++import kotlinx.coroutines.sync.Mutex
++import kotlinx.coroutines.sync.withLock
+ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.withContext
+ import kotlin.math.floor
+@@ -131,11 +133,34 @@ internal fun rememberFullArtworkBlurImage(
+     return if (currentSelectionOnly && loaded.first != imageUrl) cachedFullArtworkBlur(imageUrl) else loaded.second
+ }
+ 
++// Main-owned, bounded to four thumbnails. Serialize only equal requests.
++private val thumbnails = object : LinkedHashMap<String, ImageBitmap>(4, .75f, true) {
++    override fun removeEldestEntry(eldest: Map.Entry<String, ImageBitmap>) = size > 4
++}
++private val pendingArt = mutableMapOf<String, Mutex>()
++
++private suspend fun ambientPixels(context: PlatformContext, url: String, artPx: Int): ImageBitmap? {
++    val key = url.artworkAt(artPx) ?: return null
++    thumbnails[key]?.let { return it }
++    val lock = pendingArt.getOrPut(key) { Mutex() }
++    return lock.withLock {
++        try {
++            thumbnails[key]?.let { return@withLock it }
++            val request = artworkPixelsRequest(context, url, artPx, FULL_BLUR_SOURCE_PX)
++            val result = SingletonImageLoader.get(context).execute(request)
++            (result as? SuccessResult)?.image?.toImageBitmap()?.also { thumbnails[key] = it }
++        } finally {
++            if (pendingArt[key] === lock) pendingArt.remove(key)
++        }
++    }
++}
++
+ private suspend fun loadFullArtworkBlur(context: PlatformContext, imageUrl: String, artPx: Int): ImageBitmap? {
+-    val request = artworkPixelsRequest(context, imageUrl, artPx, FULL_BLUR_SOURCE_PX)
+-    val result = SingletonImageLoader.get(context).execute(request)
+-    val bitmap = (result as? SuccessResult)?.image?.toImageBitmap() ?: return null
+-    val ready = withContext(Dispatchers.Default) { bitmap.boxBlurred(FULL_BLUR_PASSES) }
++    val bitmap = ambientPixels(context, imageUrl, artPx) ?: return null
++    fullBlurCache[imageUrl]?.let { return it }
++    val ready = withContext(Dispatchers.Default) {
++        bitmap.boxBlurred(FULL_BLUR_PASSES).also { it.prepareToDraw() }
++    }
+     fullBlurCache[imageUrl] = ready
+     return ready
+ }
+@@ -185,9 +210,7 @@ suspend fun prefetchAutoMixArtwork(
+     val ambient = PreparedAutoMixAmbient(generation, imageUrl)
+     preparedAutoMixAmbient = ambient
+     if (meshCache[imageUrl] == null) {
+-        val request = artworkPixelsRequest(context, imageUrl, ART_PX, MESH_PX)
+-        val result = loader.execute(request)
+-        (result as? SuccessResult)?.image?.toImageBitmap()?.let { cacheStillMesh(imageUrl, it) }
++        ambientPixels(context, imageUrl, ART_PX)?.let { cacheStillMesh(imageUrl, it) }
+     }
+     if (!wantsCover()) return@coroutineScope
+     ambient.mesh = meshCache[imageUrl]
+@@ -341,7 +364,6 @@ internal fun rememberArtworkMesh(
+ 
+     LaunchedEffect(imageUrl, artPx, clipKey) {
+         if (imageUrl == null || mesh != null) return@LaunchedEffect
+-        val request = artworkPixelsRequest(context, imageUrl, artPx, MESH_PX)
+         // Tried more than once, because this effect is keyed on the artwork and
+         // nothing else: a read that fails is not retried by Coil and cannot be
+         // re-triggered from here, so one dropped connection used to leave the
+@@ -350,8 +372,7 @@ internal fun rememberArtworkMesh(
+         // reason; see [NowPlayingScreen]'s artAttempt.
+         repeat(MESH_ATTEMPTS) { attempt ->
+             if (attempt > 0) delay(MESH_RETRY_DELAY_MS)
+-            val result = SingletonImageLoader.get(context).execute(request)
+-            val bitmap = (result as? SuccessResult)?.image?.toImageBitmap()
++            val bitmap = ambientPixels(context, imageUrl, artPx)
+             if (bitmap != null) {
+                 val found = cacheStillMesh(imageUrl, bitmap)
+                 if (found != null) mesh = found
+@@ -478,6 +499,9 @@ internal fun ArtworkMeshBackdrop(
+                 ?: mesh.takeIf { currentIsOutgoing }
+         }
+     }
++    val scrim = remember {
++        Brush.verticalGradient(listOf(Color.Black.copy(alpha = .06f), Color.Black.copy(alpha = .30f)))
++    }
+     Canvas(
+         modifier = modifier
+             .fillMaxSize()
+@@ -505,14 +529,7 @@ internal fun ArtworkMeshBackdrop(
+         // more. The old backdrop needed a heavier one because it lightened
+         // every colour it drew to a fixed band; these are the sleeve's own,
+         // and a sleeve that ends dark should leave a dark screen.
+-        drawRect(
+-            brush = Brush.verticalGradient(
+-                colors = listOf(
+-                    Color.Black.copy(alpha = 0.06f),
+-                    Color.Black.copy(alpha = 0.30f),
+-                ),
+-            ),
+-        )
++        drawRect(brush = scrim)
+     }
+ }
+ 
+@@ -654,7 +671,10 @@ private val meshCache = object : LinkedHashMap<String, ArtworkMesh>(0, 0.75f, tr
+ }
+ 
+ private suspend fun cacheStillMesh(imageUrl: String, bitmap: ImageBitmap): ArtworkMesh? {
+-    val found = withContext(Dispatchers.Default) { meshOf(bitmap, imageUrl.hashCode()) }
++    meshCache[imageUrl]?.let { return it }
++    val found = withContext(Dispatchers.Default) {
++        meshOf(bitmap, imageUrl.hashCode())?.also { it.image.prepareToDraw() }
++    }
+     if (found != null) meshCache[imageUrl] = found
+     return found
+ }
+@@ -676,7 +696,7 @@ private const val MESH_CACHE_ENTRIES = 64
+  * multiple of [MESH_GRID], so every cell is an equal number of source pixels
+  * and no column comes out weighted differently from its neighbour.
+  */
+-private const val MESH_PX = 120
++private const val MESH_PX = FULL_BLUR_SOURCE_PX
+ 
+ /**
+  * How many goes the backdrop's read gets before it is given up on, and how long

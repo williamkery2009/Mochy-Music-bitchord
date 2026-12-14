@@ -29,3 +29,8 @@ The filters are derived from the KEMAR measurements of Bill Gardner and Keith Ma
 
 ## 0.7.0 Flow
 Now Playing skips repeated FFT work while retaining attack and release smoothing. Its display clock sleeps after the bars settle. Stereo samples use a dedicated loop and the analyzer reads consecutive spans of the circular buffer. Empty lyrics are mounted on demand. The file opener offers the Android document picker when a file path is unreadable. The raw EC-3 test uses the app's external media directory, and checks for both active playback and a fresh 6-channel render after clearing logs. Playback from a shared folder also depends on the file manager providing read permission.
+
+## 0.8.0 Pulse
+Sources > Force Play finds the current recording on one enabled provider. The selected row restarts at zero in the current queue slot. A miss leaves playback intact. A later stream failure stops with an explicit error. The selection applies to the live queue entry and does not set a global preference. Normal source eligibility, output and account checks still apply. Local folders, WebDAV and SMB are libraries, outside the streaming resolver.
+
+The player sheet requests the preferred supported display rate when performance mode is enabled. The two ambient effects share a bounded cache of 128px thumbnails. The cover itself retains its original resolution. Frame time now measures the average, P95 and missed deadlines over 60 reported frames on Android 12 and newer.
