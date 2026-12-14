@@ -1,0 +1,816 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index d439e11..192a9fb 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -86,13 +86,13 @@ android {
+     }
+ 
+     defaultConfig {
+-        applicationId = "app.williamkery.resonance"
++        applicationId = "app.williamkery.resonance.preview"
+         // 26 keeps reach wide; real-time blur (RenderEffect) kicks in on API 31+,
+         // Haze falls back to a translucent scrim below that.
+         minSdk = 26
+         targetSdk = 36
+         versionCode = rootProject.extra["bitchordVersionCode"] as Int
+-        versionName = rootProject.extra["bitchordVersionName"] as String
++        versionName = "0.2.0-preview"
+ 
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+ 
+diff --git a/app/src/main/java/com/music/bitchord/MainActivity.kt b/app/src/main/java/com/music/bitchord/MainActivity.kt
+index d603e71..2172a76 100644
+--- a/app/src/main/java/com/music/bitchord/MainActivity.kt
++++ b/app/src/main/java/com/music/bitchord/MainActivity.kt
+@@ -493,6 +493,7 @@ class MainActivity : AppCompatActivity() {
+                         windowHeight = maxHeight,
+                         appBackdrop = appBackdrop,
+                     )
++                    ResonanceMeter(window, Modifier.align(Alignment.TopEnd))
+                 }
+                 }
+             }
+diff --git a/app/src/main/java/com/music/bitchord/ResonanceMeter.kt b/app/src/main/java/com/music/bitchord/ResonanceMeter.kt
+new file mode 100644
+index 0000000..9ff387c
+--- /dev/null
++++ b/app/src/main/java/com/music/bitchord/ResonanceMeter.kt
+@@ -0,0 +1,53 @@
++package com.music.bitchord
++
++import android.os.Handler
++import android.os.HandlerThread
++import android.view.FrameMetrics
++import android.view.Window
++import androidx.compose.foundation.background
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.statusBarsPadding
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.material3.Text
++import androidx.compose.runtime.*
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import com.music.bitchord.data.settings.AppSettings
++
++@Composable
++internal fun ResonanceMeter(window: Window, modifier: Modifier) {
++    val enabled by AppSettings.frameMeter.collectAsStateWithLifecycle()
++    if (!enabled) return
++    var readout by remember(window) { mutableStateOf("Measuring…") }
++    DisposableEffect(window) {
++        val thread = HandlerThread("Resonance metrics").apply { start() }
++        var frames = 0
++        var total = 0L
++        var peak = 0L
++        val listener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
++            val duration = metrics.getMetric(FrameMetrics.TOTAL_DURATION)
++            if (duration > 0) {
++                total += duration
++                peak = maxOf(peak, duration)
++                if (++frames == 30) {
++                    readout = "Avg ${(total + 15000000L) / 30000000L} · Max ${(peak + 500000L) / 1000000L} ms"
++                    frames = 0
++                    total = 0L
++                    peak = 0L
++                }
++            }
++        }
++        window.addOnFrameMetricsAvailableListener(listener, Handler(thread.looper))
++        onDispose {
++            window.removeOnFrameMetricsAvailableListener(listener)
++            thread.quitSafely()
++        }
++    }
++    Text(readout, color = Color.White, fontSize = 11.sp,
++        modifier = modifier.statusBarsPadding().padding(6.dp)
++            .background(Color(0xCC0C2224), RoundedCornerShape(12.dp))
++            .padding(horizontal = 8.dp, vertical = 3.dp))
++}
+diff --git a/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt b/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt
+index 805c7a1..3ca8356 100644
+--- a/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt
++++ b/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt
+@@ -403,6 +403,63 @@ object AppSettings {
+      * pipeline. Not true object-based spatial audio — YouTube only ever hands
+      * us a stereo stream, so there's no Atmos-style source to render.
+      */
++    val frameMeter = MutableStateFlow(false)
++    fun setFrameMeter(value: Boolean) {
++        frameMeter.value = value
++        prefs.edit().putBoolean("frameMeter", value).apply()
++    }
++    val mochySpeed = MutableStateFlow(15)
++    fun setMochySpeed(raw: Int, save: Boolean = true) {
++        val value = raw.coerceIn(5, 50)
++        mochySpeed.value = value
++        com.music.bitchord.playback.audio.MochyTuning.speed = value / 100f
++        if (save) prefs.edit().putInt("mochySpeed", value).apply()
++    }
++    val mochyDepth = MutableStateFlow(85)
++    fun setMochyDepth(raw: Int, save: Boolean = true) {
++        val value = raw.coerceIn(0, 100)
++        mochyDepth.value = value
++        com.music.bitchord.playback.audio.MochyTuning.depth = value / 100f
++        if (save) prefs.edit().putInt("mochyDepth", value).apply()
++    }
++    val mochyMix = MutableStateFlow(50)
++    fun setMochyMix(raw: Int, save: Boolean = true) {
++        val value = raw.coerceIn(0, 100)
++        mochyMix.value = value
++        com.music.bitchord.playback.audio.MochyTuning.room = com.music.bitchord.playback.audio.MochyTuning.room.copy(mix = value / 100f)
++        if (save) prefs.edit().putInt("mochyMix", value).apply()
++    }
++    val mochyRoomSize = MutableStateFlow(55)
++    fun setMochyRoomSize(raw: Int, save: Boolean = true) {
++        val value = raw.coerceIn(0, 100)
++        mochyRoomSize.value = value
++        com.music.bitchord.playback.audio.MochyTuning.room = com.music.bitchord.playback.audio.MochyTuning.room.copy(roomSize = value / 100f)
++        if (save) prefs.edit().putInt("mochyRoomSize", value).apply()
++    }
++    val mochyDamping = MutableStateFlow(45)
++    fun setMochyDamping(raw: Int, save: Boolean = true) {
++        val value = raw.coerceIn(0, 100)
++        mochyDamping.value = value
++        com.music.bitchord.playback.audio.MochyTuning.room = com.music.bitchord.playback.audio.MochyTuning.room.copy(damping = value / 100f)
++        if (save) prefs.edit().putInt("mochyDamping", value).apply()
++    }
++    val mochyWidth = MutableStateFlow(100)
++    fun setMochyWidth(raw: Int, save: Boolean = true) {
++        val value = raw.coerceIn(0, 100)
++        mochyWidth.value = value
++        com.music.bitchord.playback.audio.MochyTuning.room = com.music.bitchord.playback.audio.MochyTuning.room.copy(width = value / 100f)
++        if (save) prefs.edit().putInt("mochyWidth", value).apply()
++    }
++    fun resetMochy() {
++        setMochyOrbit(false)
++        setMochyRoom(false)
++        setMochySpeed(15)
++        setMochyDepth(85)
++        setMochyMix(50)
++        setMochyRoomSize(55)
++        setMochyDamping(45)
++        setMochyWidth(100)
++    }
+     val mochyOrbit = MutableStateFlow(false)
+     fun setMochyOrbit(value: Boolean) {
+         mochyOrbit.value = value
+@@ -1096,6 +1153,13 @@ object AppSettings {
+         dolbyAtmos.value = prefs.getBoolean(KEY_DOLBY_ATMOS, true)
+         directSourceStream.value = prefs.getBoolean(KEY_DIRECT_SOURCE_STREAM, false)
+         youtubePremiumAudio.value = prefs.getBoolean(KEY_YOUTUBE_PREMIUM_AUDIO, false)
++        frameMeter.value = prefs.getBoolean("frameMeter", false)
++        setMochySpeed(prefs.getInt("mochySpeed", 15), save = false)
++        setMochyDepth(prefs.getInt("mochyDepth", 85), save = false)
++        setMochyMix(prefs.getInt("mochyMix", 50), save = false)
++        setMochyRoomSize(prefs.getInt("mochyRoomSize", 55), save = false)
++        setMochyDamping(prefs.getInt("mochyDamping", 45), save = false)
++        setMochyWidth(prefs.getInt("mochyWidth", 100), save = false)
+         mochyOrbit.value = prefs.getBoolean("mochyOrbit", false)
+         com.music.bitchord.playback.audio.MochySwitches.orbit = mochyOrbit.value
+         mochyRoom.value = prefs.getBoolean("mochyRoom", false)
+diff --git a/app/src/main/java/com/music/bitchord/playback/audio/MochyOrbit.kt b/app/src/main/java/com/music/bitchord/playback/audio/MochyOrbit.kt
+index 5e11f50..f3e2750 100644
+--- a/app/src/main/java/com/music/bitchord/playback/audio/MochyOrbit.kt
++++ b/app/src/main/java/com/music/bitchord/playback/audio/MochyOrbit.kt
+@@ -12,8 +12,8 @@ internal class MochyOrbit {
+     fun render(block: AudioBlock, sampleRate: Int, enabled: Boolean) {
+         if (block.channelCount != 2 || sampleRate <= 0 || (!enabled && smoothedEnabled == 0f)) return
+         val targetEnabled = if (enabled) 1f else 0f
+-        val targetDepth = .85f.coerceIn(0f, 1f)
+-        val speed = .15f.coerceIn(0.05f, 0.5f).toDouble()
++        val targetDepth = MochyTuning.depth
++        val speed = MochyTuning.speed.toDouble()
+         val smoothingStep = 1f / (sampleRate * SmoothingSeconds).coerceAtLeast(1f)
+ 
+         val frameCount = block.frameCount
+diff --git a/app/src/main/java/com/music/bitchord/playback/audio/MochyRoom.kt b/app/src/main/java/com/music/bitchord/playback/audio/MochyRoom.kt
+index d025b57..7bb2b52 100644
+--- a/app/src/main/java/com/music/bitchord/playback/audio/MochyRoom.kt
++++ b/app/src/main/java/com/music/bitchord/playback/audio/MochyRoom.kt
+@@ -17,7 +17,7 @@ data class ReverbParams(
+ 
+ internal class MochyRoom {
+     private var sampleRate = 0
+-    private val params = ReverbParams()
++
+     private var combsL: Array<Comb> = emptyArray()
+     private var combsR: Array<Comb> = emptyArray()
+     private var allpassL: Array<Allpass> = emptyArray()
+@@ -43,6 +43,7 @@ internal class MochyRoom {
+     }
+     fun clear() { if (!roomEmpty) clearRoom(); amount = 0f }
+     fun render(block: AudioBlock, enabled: Boolean) {
++        val params = MochyTuning.room
+         val channels = block.channelCount
+         val frames = block.frameCount
+         if (frames == 0 || channels !in 1..2 || sampleRate <= 0) return
+diff --git a/app/src/main/java/com/music/bitchord/playback/audio/MochyTuning.kt b/app/src/main/java/com/music/bitchord/playback/audio/MochyTuning.kt
+new file mode 100644
+index 0000000..6f9450b
+--- /dev/null
++++ b/app/src/main/java/com/music/bitchord/playback/audio/MochyTuning.kt
+@@ -0,0 +1,8 @@
++package com.music.bitchord.playback.audio
++
++// Immutable room snapshots, read once per buffer. Settings writes stay off the audio thread.
++internal object MochyTuning {
++    @Volatile var speed = .15f
++    @Volatile var depth = .85f
++    @Volatile var room = ReverbParams()
++}
+diff --git a/app/src/main/java/com/music/bitchord/ui/onboarding/OnboardingScreen.kt b/app/src/main/java/com/music/bitchord/ui/onboarding/OnboardingScreen.kt
+index babab29..fac5712 100644
+--- a/app/src/main/java/com/music/bitchord/ui/onboarding/OnboardingScreen.kt
++++ b/app/src/main/java/com/music/bitchord/ui/onboarding/OnboardingScreen.kt
+@@ -220,7 +220,7 @@ private fun ColumnScope.NamePage(
+         Column {
+             Spacer(Modifier.height(56.dp))
+             Image(
+-                painter = painterResource(Res.drawable.ic_logo),
++                painter = androidx.compose.ui.res.painterResource(R.drawable.resonance_mark),
+                 contentDescription = null,
+                 modifier = Modifier.size(width = 46.dp, height = 30.dp),
+             )
+diff --git a/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt b/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt
+index 766ccc4..8f08ff1 100644
+--- a/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt
++++ b/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt
+@@ -990,6 +990,32 @@ fun SettingsScreen(
+                     )
+                 }
+             }
++            row("Mochy", "8D rotation speed", "8D") {
++                val enabled by AppSettings.mochyOrbit.collectAsStateWithLifecycle()
++                val level by AppSettings.mochySpeed.collectAsStateWithLifecycle()
++                BypassedByBitPerfect(bitPerfectReady) {
++                    SliderRow(
++                        icon = SfIcons.Waves, title = "8D rotation speed", value = "${level / 100f} Hz",
++                        sliderValue = level.toFloat(),
++                        onSliderValue = { AppSettings.setMochySpeed(it.roundToInt()) },
++                        valueRange = 5f..50f, steps = 8,
++                        subtitle = if (enabled) null else "Saved for when the effect is on",
++                    )
++                }
++            }
++            row("Mochy", "8D depth", "8D") {
++                val enabled by AppSettings.mochyOrbit.collectAsStateWithLifecycle()
++                val level by AppSettings.mochyDepth.collectAsStateWithLifecycle()
++                BypassedByBitPerfect(bitPerfectReady) {
++                    SliderRow(
++                        icon = SfIcons.Waves, title = "8D depth", value = "$level%",
++                        sliderValue = level.toFloat(),
++                        onSliderValue = { AppSettings.setMochyDepth(it.roundToInt()) },
++                        valueRange = 0f..100f, steps = 19,
++                        subtitle = if (enabled) null else "Saved for when the effect is on",
++                    )
++                }
++            }
+             row("Mochy Reverb", "audio", "room") {
+                 val active by AppSettings.mochyRoom.collectAsStateWithLifecycle()
+                 BypassedByBitPerfect(bitPerfectReady) {
+@@ -1001,6 +1027,63 @@ fun SettingsScreen(
+                     )
+                 }
+             }
++            row("Mochy", "Reverb mix", "Reverb") {
++                val enabled by AppSettings.mochyRoom.collectAsStateWithLifecycle()
++                val level by AppSettings.mochyMix.collectAsStateWithLifecycle()
++                BypassedByBitPerfect(bitPerfectReady) {
++                    SliderRow(
++                        icon = SfIcons.Waves, title = "Reverb mix", value = "$level%",
++                        sliderValue = level.toFloat(),
++                        onSliderValue = { AppSettings.setMochyMix(it.roundToInt()) },
++                        valueRange = 0f..100f, steps = 19,
++                        subtitle = if (enabled) null else "Saved for when the effect is on",
++                    )
++                }
++            }
++            row("Mochy", "Room size", "Reverb") {
++                val enabled by AppSettings.mochyRoom.collectAsStateWithLifecycle()
++                val level by AppSettings.mochyRoomSize.collectAsStateWithLifecycle()
++                BypassedByBitPerfect(bitPerfectReady) {
++                    SliderRow(
++                        icon = SfIcons.Waves, title = "Room size", value = "$level%",
++                        sliderValue = level.toFloat(),
++                        onSliderValue = { AppSettings.setMochyRoomSize(it.roundToInt()) },
++                        valueRange = 0f..100f, steps = 19,
++                        subtitle = if (enabled) null else "Saved for when the effect is on",
++                    )
++                }
++            }
++            row("Mochy", "High-frequency damping", "Reverb") {
++                val enabled by AppSettings.mochyRoom.collectAsStateWithLifecycle()
++                val level by AppSettings.mochyDamping.collectAsStateWithLifecycle()
++                BypassedByBitPerfect(bitPerfectReady) {
++                    SliderRow(
++                        icon = SfIcons.Waves, title = "High-frequency damping", value = "$level%",
++                        sliderValue = level.toFloat(),
++                        onSliderValue = { AppSettings.setMochyDamping(it.roundToInt()) },
++                        valueRange = 0f..100f, steps = 19,
++                        subtitle = if (enabled) null else "Saved for when the effect is on",
++                    )
++                }
++            }
++            row("Mochy", "Reverb width", "Reverb") {
++                val enabled by AppSettings.mochyRoom.collectAsStateWithLifecycle()
++                val level by AppSettings.mochyWidth.collectAsStateWithLifecycle()
++                BypassedByBitPerfect(bitPerfectReady) {
++                    SliderRow(
++                        icon = SfIcons.Waves, title = "Reverb width", value = "$level%",
++                        sliderValue = level.toFloat(),
++                        onSliderValue = { AppSettings.setMochyWidth(it.roundToInt()) },
++                        valueRange = 0f..100f, steps = 19,
++                        subtitle = if (enabled) null else "Saved for when the effect is on",
++                    )
++                }
++            }
++            row("Reset Mochy effects") {
++                SettingsRow(icon = SfIcons.Waves, title = "Reset Mochy effects",
++                    subtitle = "Turn off both effects and restore default levels",
++                    onClick = { AppSettings.resetMochy() })
++            }
+             val spatialAudioTitle = stringResource(R.string.spatial_audio)
+             row(spatialAudioTitle, "surround", "3d") {
+                 BypassedByBitPerfect(bitPerfectReady) {
+@@ -1486,6 +1569,15 @@ fun SettingsScreen(
+         }
+ 
+         if (shows(SettingsCategory.PERFORMANCE)) SearchableSettingsGroup(search, header = stringResource(R.string.performance)) {
++            row("Frame time", "performance", "meter", "jank") {
++                val visible by AppSettings.frameMeter.collectAsStateWithLifecycle()
++                SettingsRow(
++                    icon = SfIcons.Performance, title = "Frame time",
++                    subtitle = "Average and slowest render time per 30 app frames",
++                    trailing = { IosSwitch(checked = visible, onCheckedChange = AppSettings::setFrameMeter) },
++                    onClick = { AppSettings.setFrameMeter(!visible) },
++                )
++            }
+             val highPerformanceModeTitle = stringResource(R.string.high_performance_mode)
+             row(highPerformanceModeTitle, "frame rate", "refresh rate", "hz", "battery", "smooth") {
+                 SettingsRow(
+diff --git a/app/src/main/res/drawable/resonance_launcher.xml b/app/src/main/res/drawable/resonance_launcher.xml
+new file mode 100644
+index 0000000..5fc3d7b
+--- /dev/null
++++ b/app/src/main/res/drawable/resonance_launcher.xml
+@@ -0,0 +1,5 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
++    <group android:translateX="30" android:translateY="36">
++        <path android:strokeColor="#FFFFFF" android:strokeWidth="5" android:strokeLineCap="round" android:pathData="M4,15 L4,21 M12,9 L12,27 M20,3 L20,33 M28,10 L28,26 M36,5 L36,31 M44,13 L44,23"/>
++    </group>
++</vector>
+diff --git a/app/src/main/res/drawable/resonance_mark.xml b/app/src/main/res/drawable/resonance_mark.xml
+new file mode 100644
+index 0000000..a639221
+--- /dev/null
++++ b/app/src/main/res/drawable/resonance_mark.xml
+@@ -0,0 +1,5 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="36dp" android:viewportWidth="48" android:viewportHeight="36">
++    <group android:translateX="0" android:translateY="0">
++        <path android:strokeColor="#FFFFFF" android:strokeWidth="5" android:strokeLineCap="round" android:pathData="M4,15 L4,21 M12,9 L12,27 M20,3 L20,33 M28,10 L28,26 M36,5 L36,31 M44,13 L44,23"/>
++    </group>
++</vector>
+diff --git a/app/src/main/res/mipmap-anydpi/ic_launcher.xml b/app/src/main/res/mipmap-anydpi/ic_launcher.xml
+index 6f3b755..1a76999 100644
+--- a/app/src/main/res/mipmap-anydpi/ic_launcher.xml
++++ b/app/src/main/res/mipmap-anydpi/ic_launcher.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+-    <background android:drawable="@drawable/ic_launcher_background" />
+-    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+-    <monochrome android:drawable="@drawable/ic_launcher_foreground" />
++    <background android:drawable="@color/resonance_teal" />
++    <foreground android:drawable="@drawable/resonance_launcher" />
++    <monochrome android:drawable="@drawable/resonance_launcher" />
+ </adaptive-icon>
+\ No newline at end of file
+diff --git a/app/src/main/res/mipmap-anydpi/ic_launcher_round.xml b/app/src/main/res/mipmap-anydpi/ic_launcher_round.xml
+index 6f3b755..1a76999 100644
+--- a/app/src/main/res/mipmap-anydpi/ic_launcher_round.xml
++++ b/app/src/main/res/mipmap-anydpi/ic_launcher_round.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+-    <background android:drawable="@drawable/ic_launcher_background" />
+-    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+-    <monochrome android:drawable="@drawable/ic_launcher_foreground" />
++    <background android:drawable="@color/resonance_teal" />
++    <foreground android:drawable="@drawable/resonance_launcher" />
++    <monochrome android:drawable="@drawable/resonance_launcher" />
+ </adaptive-icon>
+\ No newline at end of file
+diff --git a/app/src/main/res/values-b+zh+Hant/strings.xml b/app/src/main/res/values-b+zh+Hant/strings.xml
+index 161a63c..87edeb5 100644
+--- a/app/src/main/res/values-b+zh+Hant/strings.xml
++++ b/app/src/main/res/values-b+zh+Hant/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance</string>
++    <string name="app_name">Resonance Preview</string>
+     <string name="playback_channel_name">正在播放</string>
+     <string name="download_channel_name">下載</string>
+     <string name="download_channel_description">正在儲存到你的音樂資料夾的歌曲</string>
+@@ -1351,7 +1351,7 @@
+     <string name="replay_period_lifetime">全部</string>
+     <string name="remove_from_history">從歷史記錄中移除</string>
+     <string name="remove_from_history_failed">無法從歷史記錄中移除</string>
+-    <string name="onboarding_title">數百萬首歌曲，在 BitChord 上暢聽</string>
++    <string name="onboarding_title">數百萬首歌曲，在 Resonance 上暢聽</string>
+     <string name="onboarding_name_prompt">我們該怎麼稱呼你？</string>
+     <string name="onboarding_name_hint">你的名字</string>
+     <string name="onboarding_name_footer">使用「一起聽」時，好友會看到這個名字。你可以稍後在「設定」中修改。</string>
+diff --git a/app/src/main/res/values-de/strings.xml b/app/src/main/res/values-de/strings.xml
+index 6baed31..a453137 100644
+--- a/app/src/main/res/values-de/strings.xml
++++ b/app/src/main/res/values-de/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance</string>
++    <string name="app_name">Resonance Preview</string>
+     <string name="playback_channel_name">Wird wiedergegeben</string>
+     <string name="download_channel_name">Downloads</string>
+     <string name="download_channel_description">Songs, die in deinem Musikordner gespeichert werden</string>
+@@ -1359,7 +1359,7 @@
+     <string name="replay_period_monthly">Monatlich</string>
+     <string name="replay_period_yearly">Jährlich</string>
+     <string name="replay_period_lifetime">Gesamt</string>
+-    <string name="onboarding_title">Millionen Songs, gestreamt auf BitChord</string>
++    <string name="onboarding_title">Millionen Songs, gestreamt auf Resonance</string>
+     <string name="onboarding_name_prompt">Wie sollen wir dich nennen?</string>
+     <string name="onboarding_name_hint">Dein Name</string>
+     <string name="onboarding_name_footer">Freunde sehen das bei Gemeinsam hören. Du kannst es später in den Einstellungen ändern.</string>
+diff --git a/app/src/main/res/values-es/strings.xml b/app/src/main/res/values-es/strings.xml
+index 5ec0510..d8fc483 100644
+--- a/app/src/main/res/values-es/strings.xml
++++ b/app/src/main/res/values-es/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance</string>
++    <string name="app_name">Resonance Preview</string>
+     <string name="playback_channel_name">Reproduciendo</string>
+     <string name="download_channel_name">Descargas</string>
+     <string name="download_channel_description">Canciones guardadas en tu carpeta Música</string>
+@@ -1331,7 +1331,7 @@
+     <string name="replay_period_monthly">Mensual</string>
+     <string name="replay_period_yearly">Anual</string>
+     <string name="replay_period_lifetime">De siempre</string>
+-    <string name="onboarding_title">Millones de canciones, en streaming en BitChord</string>
++    <string name="onboarding_title">Millones de canciones, en streaming en Resonance</string>
+     <string name="onboarding_name_prompt">¿Cómo quieres que te llamemos?</string>
+     <string name="onboarding_name_hint">Tu nombre</string>
+     <string name="onboarding_name_footer">Tus amigos lo ven cuando usas Escuchar juntos. Puedes cambiarlo más tarde en Ajustes.</string>
+diff --git a/app/src/main/res/values-fr/strings.xml b/app/src/main/res/values-fr/strings.xml
+index 74f6d9a..0a33f34 100644
+--- a/app/src/main/res/values-fr/strings.xml
++++ b/app/src/main/res/values-fr/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance</string>
++    <string name="app_name">Resonance Preview</string>
+     <string name="playback_channel_name">Lecture en cours</string>
+     <string name="download_channel_name">Téléchargements</string>
+     <string name="download_channel_description">Chansons enregistrées dans votre dossier Musique</string>
+@@ -1360,7 +1360,7 @@
+     <string name="replay_period_monthly">Mensuel</string>
+     <string name="replay_period_yearly">Annuel</string>
+     <string name="replay_period_lifetime">À vie</string>
+-    <string name="onboarding_title">Des millions de titres à écouter sur BitChord</string>
++    <string name="onboarding_title">Des millions de titres à écouter sur Resonance</string>
+     <string name="onboarding_name_prompt">Comment devons-nous vous appeler ?</string>
+     <string name="onboarding_name_hint">Votre nom</string>
+     <string name="onboarding_name_footer">Vos amis le voient quand vous utilisez Écoute partagée. Vous pourrez le modifier plus tard dans les Réglages.</string>
+diff --git a/app/src/main/res/values-he/strings.xml b/app/src/main/res/values-he/strings.xml
+index ef6fff5..4bff12f 100644
+--- a/app/src/main/res/values-he/strings.xml
++++ b/app/src/main/res/values-he/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version='1.0' encoding='utf-8'?>
+ <resources>
+-    <string name="app_name">Resonance</string>
++    <string name="app_name">Resonance Preview</string>
+     <string name="playback_channel_name">מתנגן כעת</string>
+     <string name="download_channel_name">הורדות</string>
+     <string name="download_channel_description">שירים שנשמרים בתיקיית המוזיקה שלך</string>
+@@ -1368,7 +1368,7 @@
+     <string name="replay_period_monthly">חודשי</string>
+     <string name="replay_period_yearly">שנתי</string>
+     <string name="replay_period_lifetime">כל הזמן</string>
+-    <string name="onboarding_title">מיליוני שירים, בסטרימינג ב-BitChord</string>
++    <string name="onboarding_title">מיליוני שירים, בסטרימינג ב-Resonance</string>
+     <string name="onboarding_name_prompt">איך לקרוא לך?</string>
+     <string name="onboarding_name_hint">השם שלך</string>
+     <string name="onboarding_name_footer">חברים רואים את זה כשמאזינים יחד. אפשר לשנות זאת מאוחר יותר בהגדרות.</string>
+diff --git a/app/src/main/res/values-hi/strings.xml b/app/src/main/res/values-hi/strings.xml
+index b2fdbb9..22872c1 100644
+--- a/app/src/main/res/values-hi/strings.xml
++++ b/app/src/main/res/values-hi/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance</string>
++    <string name="app_name">Resonance Preview</string>
+     <string name="playback_channel_name">अभी चल रहा है</string>
+     <string name="download_channel_name">डाउनलोड</string>
+     <string name="download_channel_description">आपके संगीत फ़ोल्डर में सेव हो रहे गाने</string>
+@@ -1359,7 +1359,7 @@
+     <string name="replay_period_monthly">मासिक</string>
+     <string name="replay_period_yearly">वार्षिक</string>
+     <string name="replay_period_lifetime">सर्वकालिक</string>
+-    <string name="onboarding_title">लाखों गाने, BitChord पर स्ट्रीम करें</string>
++    <string name="onboarding_title">लाखों गाने, Resonance पर स्ट्रीम करें</string>
+     <string name="onboarding_name_prompt">हम आपको क्या कहकर बुलाएँ?</string>
+     <string name="onboarding_name_hint">आपका नाम</string>
+     <string name="onboarding_name_footer">साथ सुनें इस्तेमाल करने पर दोस्तों को यह दिखता है। इसे बाद में सेटिंग में बदला जा सकता है।</string>
+diff --git a/app/src/main/res/values-id/strings.xml b/app/src/main/res/values-id/strings.xml
+index 462121a..41bb7db 100644
+--- a/app/src/main/res/values-id/strings.xml
++++ b/app/src/main/res/values-id/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance</string>
++    <string name="app_name">Resonance Preview</string>
+     <string name="playback_channel_name">Sedang diputar</string>
+     <string name="download_channel_name">Unduhan</string>
+     <string name="download_channel_description">Lagu yang sedang disimpan ke folder Musik Anda</string>
+@@ -1336,7 +1336,7 @@
+     <string name="replay_period_monthly">Bulanan</string>
+     <string name="replay_period_yearly">Tahunan</string>
+     <string name="replay_period_lifetime">Sepanjang masa</string>
+-    <string name="onboarding_title">Jutaan lagu, streaming di BitChord</string>
++    <string name="onboarding_title">Jutaan lagu, streaming di Resonance</string>
+     <string name="onboarding_name_prompt">Anda ingin dipanggil apa?</string>
+     <string name="onboarding_name_hint">Nama Anda</string>
+     <string name="onboarding_name_footer">Teman akan melihatnya saat Anda memakai Dengarkan Bersama. Anda bisa mengubahnya nanti di Pengaturan.</string>
+diff --git a/app/src/main/res/values-it/strings.xml b/app/src/main/res/values-it/strings.xml
+index 6d39e97..f471cd4 100644
+--- a/app/src/main/res/values-it/strings.xml
++++ b/app/src/main/res/values-it/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance</string>
++    <string name="app_name">Resonance Preview</string>
+     <string name="playback_channel_name">In riproduzione</string>
+     <string name="download_channel_name">Download</string>
+     <string name="download_channel_description">Brani salvati nella tua cartella Musica</string>
+@@ -1298,7 +1298,7 @@
+     <string name="replay_period_monthly">Mensile</string>
+     <string name="replay_period_yearly">Annuale</string>
+     <string name="replay_period_lifetime">Di sempre</string>
+-    <string name="onboarding_title">Milioni di brani, in streaming su BitChord</string>
++    <string name="onboarding_title">Milioni di brani, in streaming su Resonance</string>
+     <string name="onboarding_name_prompt">Come vuoi che ti chiamiamo?</string>
+     <string name="onboarding_name_hint">Il tuo nome</string>
+     <string name="onboarding_name_footer">Gli amici lo vedono quando usi Ascolto condiviso. Potrai cambiarlo più tardi in Impostazioni.</string>
+diff --git a/app/src/main/res/values-ja/strings.xml b/app/src/main/res/values-ja/strings.xml
+index 903edfc..5ea1abd 100644
+--- a/app/src/main/res/values-ja/strings.xml
++++ b/app/src/main/res/values-ja/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance</string>
++    <string name="app_name">Resonance Preview</string>
+     <string name="playback_channel_name">再生中</string>
+     <string name="download_channel_name">ダウンロード</string>
+     <string name="download_channel_description">ミュージックフォルダに保存中の曲</string>
+@@ -1337,7 +1337,7 @@
+     <string name="replay_period_monthly">月間</string>
+     <string name="replay_period_yearly">年間</string>
+     <string name="replay_period_lifetime">全期間</string>
+-    <string name="onboarding_title">数百万曲を BitChord でストリーミング</string>
++    <string name="onboarding_title">数百万曲を Resonance でストリーミング</string>
+     <string name="onboarding_name_prompt">どうお呼びしましょうか?</string>
+     <string name="onboarding_name_hint">あなたの名前</string>
+     <string name="onboarding_name_footer">いっしょに聴くを使うと、友だちにこの名前が表示されます。あとから設定で変更できます。</string>
+diff --git a/app/src/main/res/values-ko/strings.xml b/app/src/main/res/values-ko/strings.xml
+index 2cdec1e..d1671c0 100644
+--- a/app/src/main/res/values-ko/strings.xml
++++ b/app/src/main/res/values-ko/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance</string>
++    <string name="app_name">Resonance Preview</string>
+     <string name="playback_channel_name">지금 재생 중</string>
+     <string name="download_channel_name">다운로드</string>
+     <string name="download_channel_description">음악 폴더에 저장하는 중인 곡</string>
+@@ -1201,7 +1201,7 @@
+     <string name="local_playlist_subtitle">%1$d곡 · 이 기기</string>
+     <string name="spotify_import_empty_playlist">이 플레이리스트에는 곡이 없습니다</string>
+     <string name="spotify_library_subtitle">내 Spotify 플레이리스트</string>
+-    <string name="onboarding_title">수많은 곡들을, BitChord에서 스트리밍</string>
++    <string name="onboarding_title">수많은 곡들을, Resonance에서 스트리밍</string>
+     <string name="onboarding_name_prompt">어떻게 불러드릴까요?</string>
+     <string name="onboarding_name_hint">내 이름</string>
+     <string name="onboarding_name_footer">함께 듣기 시 친구들이 보게 될 이름입니다. 나중에 설정에서 바꿀 수 있습니다.</string>
+diff --git a/app/src/main/res/values-pl/strings.xml b/app/src/main/res/values-pl/strings.xml
+index 0e863fb..0d62907 100644
+--- a/app/src/main/res/values-pl/strings.xml
++++ b/app/src/main/res/values-pl/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version='1.0' encoding='utf-8'?>
+ <resources>
+-    <string name="app_name">Resonance</string>
++    <string name="app_name">Resonance Preview</string>
+     <string name="playback_channel_name">Teraz gra</string>
+     <string name="download_channel_name">Pobrane</string>
+     <string name="download_channel_description">Utwory są zapisywane do folderu Muzyka</string>
+@@ -1399,7 +1399,7 @@
+     <string name="replay_period_monthly">Miesiąc</string>
+     <string name="replay_period_yearly">Rok</string>
+     <string name="replay_period_lifetime">Cały czas</string>
+-    <string name="onboarding_title">Miliony utworów w streamingu w BitChord</string>
++    <string name="onboarding_title">Miliony utworów w streamingu w Resonance</string>
+     <string name="onboarding_name_prompt">Jak mamy się do ciebie zwracać?</string>
+     <string name="onboarding_name_hint">Twoje imię</string>
+     <string name="onboarding_name_footer">Znajomi zobaczą je podczas Wspólnego słuchania. Możesz je później zmienić w Ustawieniach.</string>
+diff --git a/app/src/main/res/values-pt/strings.xml b/app/src/main/res/values-pt/strings.xml
+index 8d81d99..5b5ff0e 100644
+--- a/app/src/main/res/values-pt/strings.xml
++++ b/app/src/main/res/values-pt/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version='1.0' encoding='utf-8'?>
+ <resources>
+-    <string name="app_name">Resonance</string>
++    <string name="app_name">Resonance Preview</string>
+     <string name="playback_channel_name">Tocando agora</string>
+     <string name="download_channel_name">Downloads</string>
+     <string name="download_channel_description">Músicas sendo salvas na sua pasta de Música</string>
+@@ -1364,7 +1364,7 @@
+     <string name="replay_period_monthly">Mensal</string>
+     <string name="replay_period_yearly">Anual</string>
+     <string name="replay_period_lifetime">Sempre</string>
+-    <string name="onboarding_title">Milhões de músicas, em streaming no BitChord</string>
++    <string name="onboarding_title">Milhões de músicas, em streaming no Resonance</string>
+     <string name="onboarding_name_prompt">Como devemos chamar você?</string>
+     <string name="onboarding_name_hint">Seu nome</string>
+     <string name="onboarding_name_footer">Seus amigos veem isso no Ouvir juntos. Você pode mudar depois em Configurações.</string>
+diff --git a/app/src/main/res/values-ru/strings.xml b/app/src/main/res/values-ru/strings.xml
+index ed5fe10..819a113 100644
+--- a/app/src/main/res/values-ru/strings.xml
++++ b/app/src/main/res/values-ru/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance</string>
++    <string name="app_name">Resonance Preview</string>
+     <string name="playback_channel_name">Сейчас играет</string>
+     <string name="download_channel_name">Загрузки</string>
+     <string name="download_channel_description">Песни сохраняются в папку «Музыка»</string>
+@@ -1391,7 +1391,7 @@
+     <string name="replay_period_monthly">Месяц</string>
+     <string name="replay_period_yearly">Год</string>
+     <string name="replay_period_lifetime">Всё время</string>
+-    <string name="onboarding_title">Миллионы треков в BitChord</string>
++    <string name="onboarding_title">Миллионы треков в Resonance</string>
+     <string name="onboarding_name_prompt">Как к вам обращаться?</string>
+     <string name="onboarding_name_hint">Ваше имя</string>
+     <string name="onboarding_name_footer">Друзья увидят его в режиме «Слушать вместе». Позже вы сможете изменить его в Настройках.</string>
+diff --git a/app/src/main/res/values-th/strings.xml b/app/src/main/res/values-th/strings.xml
+index 78c4fa6..258736c 100644
+--- a/app/src/main/res/values-th/strings.xml
++++ b/app/src/main/res/values-th/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance</string>
++    <string name="app_name">Resonance Preview</string>
+     <string name="playback_channel_name">กำลังเล่น</string>
+     <string name="download_channel_name">การดาวน์โหลด</string>
+     <string name="download_channel_description">เพลงที่กำลังบันทึกลงในโฟลเดอร์เพลงของคุณ</string>
+@@ -1342,7 +1342,7 @@
+     <string name="replay_period_monthly">รายเดือน</string>
+     <string name="replay_period_yearly">รายปี</string>
+     <string name="replay_period_lifetime">ตลอดกาล</string>
+-    <string name="onboarding_title">เพลงนับล้าน สตรีมบน BitChord</string>
++    <string name="onboarding_title">เพลงนับล้าน สตรีมบน Resonance</string>
+     <string name="onboarding_name_prompt">ให้เราเรียกคุณว่าอะไรดี</string>
+     <string name="onboarding_name_hint">ชื่อของคุณ</string>
+     <string name="onboarding_name_footer">เพื่อน ๆ จะเห็นชื่อนี้เมื่อคุณฟังด้วยกัน คุณเปลี่ยนได้ภายหลังในการตั้งค่า</string>
+diff --git a/app/src/main/res/values-tr/strings.xml b/app/src/main/res/values-tr/strings.xml
+index 4f88518..78ffc55 100644
+--- a/app/src/main/res/values-tr/strings.xml
++++ b/app/src/main/res/values-tr/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance</string>
++    <string name="app_name">Resonance Preview</string>
+     <string name="playback_channel_name">Şu an çalıyor</string>
+     <string name="download_channel_name">İndirmeler</string>
+     <string name="download_channel_description">Müzik klasörüne kaydedilen şarkılar</string>
+@@ -1325,7 +1325,7 @@
+     <string name="replay_period_monthly">Aylık</string>
+     <string name="replay_period_yearly">Yıllık</string>
+     <string name="replay_period_lifetime">Tüm zamanlar</string>
+-    <string name="onboarding_title">Milyonlarca şarkı, BitChord’da akışta</string>
++    <string name="onboarding_title">Milyonlarca şarkı, Resonance’da akışta</string>
+     <string name="onboarding_name_prompt">Size nasıl hitap edelim?</string>
+     <string name="onboarding_name_hint">Adınız</string>
+     <string name="onboarding_name_footer">Birlikte Dinle’yi kullandığınızda arkadaşlarınız bunu görür. Daha sonra Ayarlar’dan değiştirebilirsiniz.</string>
+diff --git a/app/src/main/res/values-vi/strings.xml b/app/src/main/res/values-vi/strings.xml
+index 93b3c6a..ea183ad 100644
+--- a/app/src/main/res/values-vi/strings.xml
++++ b/app/src/main/res/values-vi/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name">Resonance</string>
++    <string name="app_name">Resonance Preview</string>
+     <string name="playback_channel_name">Đang phát</string>
+     <string name="download_channel_name">Tải xuống</string>
+     <string name="download_channel_description">Các bài hát đang được lưu vào thư mục Nhạc của bạn</string>
+@@ -1276,7 +1276,7 @@
+     <string name="replay_period_monthly">Tháng</string>
+     <string name="replay_period_yearly">Năm</string>
+     <string name="replay_period_lifetime">Mọi lúc</string>
+-    <string name="onboarding_title">Hàng triệu bài hát, phát trực tuyến trên BitChord</string>
++    <string name="onboarding_title">Hàng triệu bài hát, phát trực tuyến trên Resonance</string>
+     <string name="onboarding_name_prompt">Chúng tôi nên gọi bạn là gì?</string>
+     <string name="onboarding_name_hint">Tên của bạn</string>
+     <string name="onboarding_name_footer">Bạn bè sẽ thấy tên này khi bạn dùng Nghe cùng nhau. Bạn có thể đổi sau trong Cài đặt.</string>
+diff --git a/app/src/main/res/values-zh-rHK/strings.xml b/app/src/main/res/values-zh-rHK/strings.xml
+index eef557d..ba20d35 100644
+--- a/app/src/main/res/values-zh-rHK/strings.xml
++++ b/app/src/main/res/values-zh-rHK/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance</string>
++    <string name="app_name">Resonance Preview</string>
+     <string name="playback_channel_name">正在播放</string>
+     <string name="download_channel_name">下載</string>
+     <string name="download_channel_description">正在儲存到你的音樂資料夾的歌曲</string>
+@@ -1351,7 +1351,7 @@
+     <string name="replay_period_lifetime">全部</string>
+     <string name="remove_from_history">從歷史記錄中移除</string>
+     <string name="remove_from_history_failed">無法從歷史記錄中移除</string>
+-    <string name="onboarding_title">數百萬首歌曲，在 BitChord 上暢聽</string>
++    <string name="onboarding_title">數百萬首歌曲，在 Resonance 上暢聽</string>
+     <string name="onboarding_name_prompt">我們該怎麼稱呼你？</string>
+     <string name="onboarding_name_hint">你的名字</string>
+     <string name="onboarding_name_footer">使用「一起聽」時，好友會看到這個名字。你可以稍後在「設定」中修改。</string>
+diff --git a/app/src/main/res/values-zh-rTW/strings.xml b/app/src/main/res/values-zh-rTW/strings.xml
+index 9b551eb..467bb87 100644
+--- a/app/src/main/res/values-zh-rTW/strings.xml
++++ b/app/src/main/res/values-zh-rTW/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance</string>
++    <string name="app_name">Resonance Preview</string>
+     <string name="playback_channel_name">正在播放</string>
+     <string name="download_channel_name">下載</string>
+     <string name="download_channel_description">正在儲存到你的音樂資料夾的歌曲</string>
+@@ -1329,7 +1329,7 @@
+     <string name="replay_period_monthly">每月</string>
+     <string name="replay_period_yearly">每年</string>
+     <string name="replay_period_lifetime">全部</string>
+-    <string name="onboarding_title">數百萬首歌曲，在 BitChord 上暢聽</string>
++    <string name="onboarding_title">數百萬首歌曲，在 Resonance 上暢聽</string>
+     <string name="onboarding_name_prompt">我們該怎麼稱呼你？</string>
+     <string name="onboarding_name_hint">你的名字</string>
+     <string name="onboarding_name_footer">使用「一起聽」時，好友會看到這個名字。你可以稍後在「設定」中修改。</string>
+diff --git a/app/src/main/res/values-zh/strings.xml b/app/src/main/res/values-zh/strings.xml
+index 5adfa48..5a36d12 100644
+--- a/app/src/main/res/values-zh/strings.xml
++++ b/app/src/main/res/values-zh/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance</string>
++    <string name="app_name">Resonance Preview</string>
+     <string name="playback_channel_name">正在播放</string>
+     <string name="download_channel_name">下载</string>
+     <string name="download_channel_description">正在保存到你的音乐文件夹的歌曲</string>
+@@ -1330,7 +1330,7 @@
+     <string name="replay_period_monthly">每月</string>
+     <string name="replay_period_yearly">每年</string>
+     <string name="replay_period_lifetime">全部</string>
+-    <string name="onboarding_title">数百万首歌曲，在 BitChord 上畅听</string>
++    <string name="onboarding_title">数百万首歌曲，在 Resonance 上畅听</string>
+     <string name="onboarding_name_prompt">我们该怎么称呼你？</string>
+     <string name="onboarding_name_hint">你的名字</string>
+     <string name="onboarding_name_footer">使用“一起听”时，好友会看到这个名字。你可以稍后在“设置”中修改。</string>
+diff --git a/app/src/main/res/values/resonance.xml b/app/src/main/res/values/resonance.xml
+new file mode 100644
+index 0000000..ad67101
+--- /dev/null
++++ b/app/src/main/res/values/resonance.xml
+@@ -0,0 +1 @@
++<resources><color name="resonance_teal">#006C70</color></resources>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index ff6c60d..6791c92 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance</string>
++    <string name="app_name">Resonance Preview</string>
+     <string name="playback_channel_name">Now playing</string>
+     <string name="download_channel_name">Downloads</string>
+     <string name="download_channel_description">Songs being saved to your Music folder</string>
+@@ -1309,7 +1309,7 @@
+     <string name="spotify_import_language_preference" translatable="false">Language preference</string>
+     <string name="spotify_import_language_hint" translatable="false">e.g. Punjabi, Marathi, Korean…</string>
+     <string name="spotify_library_subtitle">Your Spotify playlists</string>
+-    <string name="onboarding_title">Millions of songs, stream on BitChord</string>
++    <string name="onboarding_title">Welcome to Resonance</string>
+     <string name="onboarding_name_prompt">What should we call you?</string>
+     <string name="onboarding_name_hint">Your name</string>
+     <string name="onboarding_name_footer">Friends see this when you Listen Together. You can change it later in Settings.</string>

@@ -10,6 +10,7 @@ git init -q
 git fetch --depth=1 --no-tags https://github.com/kushagrasinghx/BitChord.git "$rev"
 git checkout -q --detach "$rev"
 git apply "$base/resonance/android.patch"
+git apply "$base/resonance/preview.patch"
 bash gradlew --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs="-Xmx5g -Dfile.encoding=UTF-8" :app:assembleProdRelease
 mkdir -p "$base/build/out"
 for apk in app/build/outputs/apk/prod/release/*.apk; do
