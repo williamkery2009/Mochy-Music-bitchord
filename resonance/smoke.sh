@@ -1,6 +1,6 @@
 set -eu
 mkdir -p proof
-app=app.williamkery.resonance.preview
+app=app.williamkery.resonance.live
 adb shell wm size 720x1600
 adb shell wm density 320
 adb install Resonance-universal.apk
@@ -22,6 +22,35 @@ adb exec-out screencap -p >proof/step2.png
 adb shell input tap 355 1456
 sleep 9
 adb exec-out screencap -p >proof/after.png
+adb logcat -b crash -d >proof/crash.txt
+adb shell pidof "$app"
+! grep -F "$app" proof/crash.txt
+python3 - <<'PY'
+import math,array,wave
+with wave.open('/tmp/Resonance.wav','wb') as f:
+ f.setparams((2,2,48000,0,'NONE','NONE'))
+ for second in range(60):
+  notes=[110,330,440,660,880,1320,1980,3520][second%8:]
+  pcm=array.array('h')
+  for i in range(48000):
+   y=int(sum(1000*math.sin(2*math.pi*n*i/48000) for n in notes))
+   pcm.extend([y,y])
+  f.writeframes(pcm.tobytes())
+PY
+adb shell pm grant "$app" android.permission.READ_MEDIA_AUDIO
+adb shell pm grant "$app" android.permission.POST_NOTIFICATIONS
+adb push /tmp/Resonance.wav /sdcard/Music/Resonance.wav
+adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Music/Resonance.wav
+sleep 4
+adb shell am start -a android.intent.action.VIEW -d file:///sdcard/Music/Resonance.wav -t audio/wav -p "$app"
+sleep 7
+adb shell am start -n "$app/com.music.bitchord.MainActivity" --ez bitchord.openPlayer true
+sleep 12
+adb exec-out screencap -p >proof/player.png
+sleep 3
+adb exec-out screencap -p >proof/playing.png
+adb shell dumpsys media_session >proof/session.txt
+adb shell dumpsys gfxinfo "$app" >proof/player-frames.txt
 adb logcat -b crash -d >proof/crash.txt
 adb shell pidof "$app"
 ! grep -F "$app" proof/crash.txt

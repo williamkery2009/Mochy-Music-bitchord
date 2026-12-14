@@ -5,3 +5,6 @@ The 8D and Freeverb processors adapt Mochy Music EightDAudioProcessor and Reverb
 
 ## 0.2.0 preview
 Apply preview.patch after android.patch (build.sh does this automatically). The separate app.williamkery.resonance.preview package keeps the first install intact. Preview adds six playback adjustments and a reset action. Settings > Performance > Frame time samples the main window on demand. Displays mean and peak TOTAL_DURATION for each group of 30 measured frames. This does not measure screen refresh rate or separate dialog windows.
+
+## 0.3.0 live
+The live branch applies live.patch after preview.patch. Portrait Now Playing can show a spectrum or a waveform. Settings > Playback > Mochy visualizer controls this. Show over synced lines gives it priority. Tap the picture to open lyrics. Direct output routes that bypass the float processor retain the ordinary player. The probe works on a copy of playback samples in a bounded, in-memory ring. No recording permission or audio upload. Adapted from the Mochy Music AudioTap.kt in this repository. CI exercises local WAV playback on an isolated Android emulator.

@@ -1,7 +1,7 @@
 name: Resonance
 on:
   push:
-    branches: [resonance-preview]
+    branches: [resonance-live]
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,7 +25,7 @@ jobs:
           for f in build/out/*.apk; do
             "$tools/apksigner" verify "$f"
             "$tools/aapt" dump badging "$f" > /tmp/info
-            grep -F "package: name='app.williamkery.resonance.preview'" /tmp/info
+            grep -F "package: name='app.williamkery.resonance.live'" /tmp/info
             grep 'native-code:' /tmp/info
             unzip -Z1 "$f" | grep libresonance.so
             sha256sum "$f"
