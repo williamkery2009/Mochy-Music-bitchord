@@ -12,16 +12,20 @@ adb shell dumpsys gfxinfo "$app" >proof/$1/frames.txt
 adb logcat -b crash -d >proof/$1/crash.txt
 adb shell pidof "$app"
 ! grep -F "$app" proof/$1/crash.txt
+adb shell settings put secure show_ime_with_hard_keyboard 1
 adb shell input tap 320 1160
 sleep 3
+adb exec-out screencap -p >proof/$1/keyboard.png
 adb shell input text Listener
 sleep 2
+adb exec-out screencap -p >proof/$1/typed.png
 adb shell input keyevent 66
 sleep 4
 adb exec-out screencap -p >proof/$1/step2.png
 adb shell input tap 355 1456
 sleep 9
 adb exec-out screencap -p >proof/$1/after.png
+adb shell settings put secure show_ime_with_hard_keyboard 0
 adb logcat -b crash -d >proof/$1/crash.txt
 adb shell pidof "$app"
 ! grep -F "$app" proof/$1/crash.txt

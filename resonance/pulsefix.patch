@@ -1,0 +1,410 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 4195696..abf28c5 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -86,13 +86,13 @@ android {
+     }
+ 
+     defaultConfig {
+-        applicationId = "app.williamkery.resonance.pulse"
++        applicationId = "app.williamkery.resonance.pulsefix"
+         // 26 keeps reach wide; real-time blur (RenderEffect) kicks in on API 31+,
+         // Haze falls back to a translucent scrim below that.
+         minSdk = 26
+         targetSdk = 36
+         versionCode = rootProject.extra["bitchordVersionCode"] as Int
+-        versionName = "0.8.0-pulse"
++        versionName = "0.8.1-pulse"
+ 
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+ 
+diff --git a/app/src/main/java/com/music/bitchord/MainActivity.kt b/app/src/main/java/com/music/bitchord/MainActivity.kt
+index 2f165ba..3099dff 100644
+--- a/app/src/main/java/com/music/bitchord/MainActivity.kt
++++ b/app/src/main/java/com/music/bitchord/MainActivity.kt
+@@ -437,6 +437,19 @@ class MainActivity : AppCompatActivity() {
+         // Likewise for a link tapped or shared from another app — see [MusicLink].
+         MusicLink.consume(intent)
+         setContent {
++            // The edge-to-edge welcome layout consumes IME insets itself. A second
++            // system pan would move the title under the status bar on tall phones.
++            val welcomeDone by AppSettings.onboardingComplete.collectAsStateWithLifecycle()
++            if (!welcomeDone) {
++                DisposableEffect(window) {
++                    val original = window.attributes.softInputMode
++                    val mode = if (Build.VERSION.SDK_INT >= 30)
++                        android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
++                    else android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
++                    window.setSoftInputMode(mode)
++                    onDispose { window.setSoftInputMode(original) }
++                }
++            }
+             val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
+             val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
+             val highPerformance by AppSettings.highPerformanceMode.collectAsStateWithLifecycle()
+diff --git a/app/src/main/java/com/music/bitchord/ui/onboarding/OnboardingScreen.kt b/app/src/main/java/com/music/bitchord/ui/onboarding/OnboardingScreen.kt
+index fac5712..58f0d8f 100644
+--- a/app/src/main/java/com/music/bitchord/ui/onboarding/OnboardingScreen.kt
++++ b/app/src/main/java/com/music/bitchord/ui/onboarding/OnboardingScreen.kt
+@@ -2,14 +2,11 @@ package com.music.bitchord.ui.onboarding
+ 
+ import androidx.activity.compose.BackHandler
+ import androidx.compose.animation.AnimatedContent
+-import androidx.compose.animation.AnimatedVisibility
+ import androidx.compose.animation.core.animateFloatAsState
+ import androidx.compose.animation.core.spring
+ import androidx.compose.animation.core.tween
+-import androidx.compose.animation.expandVertically
+ import androidx.compose.animation.fadeIn
+ import androidx.compose.animation.fadeOut
+-import androidx.compose.animation.shrinkVertically
+ import androidx.compose.animation.slideInHorizontally
+ import androidx.compose.animation.slideOutHorizontally
+ import androidx.compose.animation.togetherWith
+@@ -21,6 +18,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
+ import androidx.compose.foundation.interaction.collectIsPressedAsState
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.BoxWithConstraints
++import androidx.compose.foundation.layout.heightIn
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.verticalScroll
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.ColumnScope
+ import androidx.compose.foundation.layout.ExperimentalLayoutApi
+@@ -116,7 +117,12 @@ fun OnboardingScreen(
+ 
+     // The mesh never settles on one palette: each crossfade is as long as the
+     // hold, so one runs straight into the next.
+-    val palette = cyclingMeshPalette(if (page == PAGE_NAME) WelcomeMeshPalettes else ConnectPalettes)
++    @OptIn(ExperimentalLayoutApi::class)
++    val typing = page == PAGE_NAME && WindowInsets.isImeVisible
++    val palette = cyclingMeshPalette(
++        if (page == PAGE_NAME) WelcomeMeshPalettes else ConnectPalettes,
++        running = !typing,
++    )
+ 
+     Box(
+         modifier
+@@ -131,6 +137,7 @@ fun OnboardingScreen(
+             palette = palette,
+             trackKey = page,
+             continuous = true,
++            paused = typing,
+             driftMillis = 6_000,
+             colorFadeMillis = MESH_CYCLE_MILLIS,
+         )
+@@ -191,44 +198,38 @@ fun OnboardingScreen(
+ /** The column every page is laid out in, capped so a tablet doesn't stretch it. */
+ @Composable
+ private fun OnboardingPage(content: @Composable ColumnScope.() -> Unit) {
+-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
++    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
++        val viewport = maxHeight
+         Column(
+             Modifier
+-                .fillMaxSize()
+                 .widthIn(max = 520.dp)
++                .fillMaxWidth()
++                .verticalScroll(rememberScrollState())
++                .heightIn(min = viewport)
+                 .padding(horizontal = 28.dp),
+             content = content,
+         )
+     }
+ }
+ 
+-@OptIn(ExperimentalLayoutApi::class)
+ @Composable
+ private fun ColumnScope.NamePage(
+     name: String,
+     onNameChange: (String) -> Unit,
+     onNext: () -> Unit,
+ ) {
+-    // With the keyboard up there is room for the title or the logo, not both;
+-    // the title is the one that says where you are.
+-    val keyboardUp = WindowInsets.isImeVisible
+-    AnimatedVisibility(
+-        visible = !keyboardUp,
+-        enter = fadeIn() + expandVertically(),
+-        exit = fadeOut() + shrinkVertically(),
+-    ) {
+-        Column {
+-            Spacer(Modifier.height(56.dp))
+-            Image(
+-                painter = androidx.compose.ui.res.painterResource(R.drawable.resonance_mark),
+-                contentDescription = null,
+-                modifier = Modifier.size(width = 46.dp, height = 30.dp),
+-            )
+-        }
+-    }
+-    Spacer(Modifier.height(24.dp))
++    // Keep the title anchored while the IME animates. Only the flexible
++    // gap below the heading contracts on a normal portrait display.
++    Spacer(Modifier.height(42.dp))
++    Image(
++        painter = androidx.compose.ui.res.painterResource(R.drawable.resonance_mark),
++        contentDescription = null,
++        modifier = Modifier.size(width = 46.dp, height = 30.dp),
++    )
++    Spacer(Modifier.height(18.dp))
+     Title(stringResource(R.string.onboarding_title))
+ 
++    Spacer(Modifier.height(16.dp))
+     Spacer(Modifier.weight(1f))
+ 
+     Text(
+diff --git a/app/src/main/res/values-b+zh+Hant/strings.xml b/app/src/main/res/values-b+zh+Hant/strings.xml
+index 97ddc4d..667529b 100644
+--- a/app/src/main/res/values-b+zh+Hant/strings.xml
++++ b/app/src/main/res/values-b+zh+Hant/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Pulse</string>
++    <string name="app_name">Resonance Pulse 0.8.1</string>
+     <string name="playback_channel_name">正在播放</string>
+     <string name="download_channel_name">下載</string>
+     <string name="download_channel_description">正在儲存到你的音樂資料夾的歌曲</string>
+diff --git a/app/src/main/res/values-de/strings.xml b/app/src/main/res/values-de/strings.xml
+index 77ec132..d525a95 100644
+--- a/app/src/main/res/values-de/strings.xml
++++ b/app/src/main/res/values-de/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Pulse</string>
++    <string name="app_name">Resonance Pulse 0.8.1</string>
+     <string name="playback_channel_name">Wird wiedergegeben</string>
+     <string name="download_channel_name">Downloads</string>
+     <string name="download_channel_description">Songs, die in deinem Musikordner gespeichert werden</string>
+diff --git a/app/src/main/res/values-es/strings.xml b/app/src/main/res/values-es/strings.xml
+index 0405ebe..581631f 100644
+--- a/app/src/main/res/values-es/strings.xml
++++ b/app/src/main/res/values-es/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Pulse</string>
++    <string name="app_name">Resonance Pulse 0.8.1</string>
+     <string name="playback_channel_name">Reproduciendo</string>
+     <string name="download_channel_name">Descargas</string>
+     <string name="download_channel_description">Canciones guardadas en tu carpeta Música</string>
+diff --git a/app/src/main/res/values-fr/strings.xml b/app/src/main/res/values-fr/strings.xml
+index af5a96f..201670c 100644
+--- a/app/src/main/res/values-fr/strings.xml
++++ b/app/src/main/res/values-fr/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Pulse</string>
++    <string name="app_name">Resonance Pulse 0.8.1</string>
+     <string name="playback_channel_name">Lecture en cours</string>
+     <string name="download_channel_name">Téléchargements</string>
+     <string name="download_channel_description">Chansons enregistrées dans votre dossier Musique</string>
+diff --git a/app/src/main/res/values-he/strings.xml b/app/src/main/res/values-he/strings.xml
+index b9ef4bf..8597071 100644
+--- a/app/src/main/res/values-he/strings.xml
++++ b/app/src/main/res/values-he/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version='1.0' encoding='utf-8'?>
+ <resources>
+-    <string name="app_name">Resonance Pulse</string>
++    <string name="app_name">Resonance Pulse 0.8.1</string>
+     <string name="playback_channel_name">מתנגן כעת</string>
+     <string name="download_channel_name">הורדות</string>
+     <string name="download_channel_description">שירים שנשמרים בתיקיית המוזיקה שלך</string>
+diff --git a/app/src/main/res/values-hi/strings.xml b/app/src/main/res/values-hi/strings.xml
+index 3e69aa2..594f0e3 100644
+--- a/app/src/main/res/values-hi/strings.xml
++++ b/app/src/main/res/values-hi/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Pulse</string>
++    <string name="app_name">Resonance Pulse 0.8.1</string>
+     <string name="playback_channel_name">अभी चल रहा है</string>
+     <string name="download_channel_name">डाउनलोड</string>
+     <string name="download_channel_description">आपके संगीत फ़ोल्डर में सेव हो रहे गाने</string>
+diff --git a/app/src/main/res/values-id/strings.xml b/app/src/main/res/values-id/strings.xml
+index 0e850be..cfe497b 100644
+--- a/app/src/main/res/values-id/strings.xml
++++ b/app/src/main/res/values-id/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Pulse</string>
++    <string name="app_name">Resonance Pulse 0.8.1</string>
+     <string name="playback_channel_name">Sedang diputar</string>
+     <string name="download_channel_name">Unduhan</string>
+     <string name="download_channel_description">Lagu yang sedang disimpan ke folder Musik Anda</string>
+diff --git a/app/src/main/res/values-it/strings.xml b/app/src/main/res/values-it/strings.xml
+index d28e161..3d96593 100644
+--- a/app/src/main/res/values-it/strings.xml
++++ b/app/src/main/res/values-it/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Pulse</string>
++    <string name="app_name">Resonance Pulse 0.8.1</string>
+     <string name="playback_channel_name">In riproduzione</string>
+     <string name="download_channel_name">Download</string>
+     <string name="download_channel_description">Brani salvati nella tua cartella Musica</string>
+diff --git a/app/src/main/res/values-ja/strings.xml b/app/src/main/res/values-ja/strings.xml
+index 57591d2..0c06e20 100644
+--- a/app/src/main/res/values-ja/strings.xml
++++ b/app/src/main/res/values-ja/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Pulse</string>
++    <string name="app_name">Resonance Pulse 0.8.1</string>
+     <string name="playback_channel_name">再生中</string>
+     <string name="download_channel_name">ダウンロード</string>
+     <string name="download_channel_description">ミュージックフォルダに保存中の曲</string>
+diff --git a/app/src/main/res/values-ko/strings.xml b/app/src/main/res/values-ko/strings.xml
+index 609513c..fd9cd15 100644
+--- a/app/src/main/res/values-ko/strings.xml
++++ b/app/src/main/res/values-ko/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Pulse</string>
++    <string name="app_name">Resonance Pulse 0.8.1</string>
+     <string name="playback_channel_name">지금 재생 중</string>
+     <string name="download_channel_name">다운로드</string>
+     <string name="download_channel_description">음악 폴더에 저장하는 중인 곡</string>
+diff --git a/app/src/main/res/values-pl/strings.xml b/app/src/main/res/values-pl/strings.xml
+index bb1c5eb..5c9a592 100644
+--- a/app/src/main/res/values-pl/strings.xml
++++ b/app/src/main/res/values-pl/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version='1.0' encoding='utf-8'?>
+ <resources>
+-    <string name="app_name">Resonance Pulse</string>
++    <string name="app_name">Resonance Pulse 0.8.1</string>
+     <string name="playback_channel_name">Teraz gra</string>
+     <string name="download_channel_name">Pobrane</string>
+     <string name="download_channel_description">Utwory są zapisywane do folderu Muzyka</string>
+diff --git a/app/src/main/res/values-pt/strings.xml b/app/src/main/res/values-pt/strings.xml
+index f6ef15e..3bd82ab 100644
+--- a/app/src/main/res/values-pt/strings.xml
++++ b/app/src/main/res/values-pt/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version='1.0' encoding='utf-8'?>
+ <resources>
+-    <string name="app_name">Resonance Pulse</string>
++    <string name="app_name">Resonance Pulse 0.8.1</string>
+     <string name="playback_channel_name">Tocando agora</string>
+     <string name="download_channel_name">Downloads</string>
+     <string name="download_channel_description">Músicas sendo salvas na sua pasta de Música</string>
+diff --git a/app/src/main/res/values-ru/strings.xml b/app/src/main/res/values-ru/strings.xml
+index f1f8a3c..b7e4924 100644
+--- a/app/src/main/res/values-ru/strings.xml
++++ b/app/src/main/res/values-ru/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Pulse</string>
++    <string name="app_name">Resonance Pulse 0.8.1</string>
+     <string name="playback_channel_name">Сейчас играет</string>
+     <string name="download_channel_name">Загрузки</string>
+     <string name="download_channel_description">Песни сохраняются в папку «Музыка»</string>
+diff --git a/app/src/main/res/values-th/strings.xml b/app/src/main/res/values-th/strings.xml
+index 42a528d..f02e3f9 100644
+--- a/app/src/main/res/values-th/strings.xml
++++ b/app/src/main/res/values-th/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Pulse</string>
++    <string name="app_name">Resonance Pulse 0.8.1</string>
+     <string name="playback_channel_name">กำลังเล่น</string>
+     <string name="download_channel_name">การดาวน์โหลด</string>
+     <string name="download_channel_description">เพลงที่กำลังบันทึกลงในโฟลเดอร์เพลงของคุณ</string>
+diff --git a/app/src/main/res/values-tr/strings.xml b/app/src/main/res/values-tr/strings.xml
+index dc6a71a..841f3c9 100644
+--- a/app/src/main/res/values-tr/strings.xml
++++ b/app/src/main/res/values-tr/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Pulse</string>
++    <string name="app_name">Resonance Pulse 0.8.1</string>
+     <string name="playback_channel_name">Şu an çalıyor</string>
+     <string name="download_channel_name">İndirmeler</string>
+     <string name="download_channel_description">Müzik klasörüne kaydedilen şarkılar</string>
+diff --git a/app/src/main/res/values-vi/strings.xml b/app/src/main/res/values-vi/strings.xml
+index b46f78c..b3f2ba7 100644
+--- a/app/src/main/res/values-vi/strings.xml
++++ b/app/src/main/res/values-vi/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name">Resonance Pulse</string>
++    <string name="app_name">Resonance Pulse 0.8.1</string>
+     <string name="playback_channel_name">Đang phát</string>
+     <string name="download_channel_name">Tải xuống</string>
+     <string name="download_channel_description">Các bài hát đang được lưu vào thư mục Nhạc của bạn</string>
+diff --git a/app/src/main/res/values-zh-rHK/strings.xml b/app/src/main/res/values-zh-rHK/strings.xml
+index f315737..188e918 100644
+--- a/app/src/main/res/values-zh-rHK/strings.xml
++++ b/app/src/main/res/values-zh-rHK/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Pulse</string>
++    <string name="app_name">Resonance Pulse 0.8.1</string>
+     <string name="playback_channel_name">正在播放</string>
+     <string name="download_channel_name">下載</string>
+     <string name="download_channel_description">正在儲存到你的音樂資料夾的歌曲</string>
+diff --git a/app/src/main/res/values-zh-rTW/strings.xml b/app/src/main/res/values-zh-rTW/strings.xml
+index 3dcceb4..be11ee3 100644
+--- a/app/src/main/res/values-zh-rTW/strings.xml
++++ b/app/src/main/res/values-zh-rTW/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Pulse</string>
++    <string name="app_name">Resonance Pulse 0.8.1</string>
+     <string name="playback_channel_name">正在播放</string>
+     <string name="download_channel_name">下載</string>
+     <string name="download_channel_description">正在儲存到你的音樂資料夾的歌曲</string>
+diff --git a/app/src/main/res/values-zh/strings.xml b/app/src/main/res/values-zh/strings.xml
+index ecd1507..0a91463 100644
+--- a/app/src/main/res/values-zh/strings.xml
++++ b/app/src/main/res/values-zh/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Pulse</string>
++    <string name="app_name">Resonance Pulse 0.8.1</string>
+     <string name="playback_channel_name">正在播放</string>
+     <string name="download_channel_name">下载</string>
+     <string name="download_channel_description">正在保存到你的音乐文件夹的歌曲</string>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 1796295..fdb260d 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Pulse</string>
++    <string name="app_name">Resonance Pulse 0.8.1</string>
+     <string name="playback_channel_name">Now playing</string>
+     <string name="download_channel_name">Downloads</string>
+     <string name="download_channel_description">Songs being saved to your Music folder</string>
+diff --git a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/HomeScreen.kt b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/HomeScreen.kt
+index 30e23c1..706e3fc 100644
+--- a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/HomeScreen.kt
++++ b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/HomeScreen.kt
+@@ -81,7 +81,6 @@ import com.music.bitchord.ui.components.PullToRefresh
+ import com.music.bitchord.ui.components.SHELF_CARD_WIDTH
+ import com.music.bitchord.ui.components.VideoThumbnails
+ import com.music.bitchord.ui.components.SearchPlayingBars
+-import com.music.bitchord.ui.components.SignInBanner
+ import com.music.bitchord.ui.components.feedMoreSkeleton
+ import com.music.bitchord.ui.components.feedSkeleton
+ import com.music.bitchord.ui.components.recentlyPlayedSkeleton
+@@ -189,17 +188,6 @@ fun HomeScreen(
+             if (title != null) {
+                 item { HomeTitle(title, replayYear) }
+             }
+-            if (!signedIn && onSignIn != null) {
+-                item {
+-                    // Read in this item, so a scroll starting or ending
+-                    // recomposes the banner alone.
+-                    SignInBanner(
+-                        onSignIn = onSignIn,
+-                        modifier = Modifier.padding(bottom = 8.dp),
+-                        motion = LocalArtworkMotion.current && !listState.isScrollInProgress,
+-                    )
+-                }
+-            }
+             if (onTopPickClick != null) {
+                 when {
+                     !topPicks.isNullOrEmpty() -> item(key = "top-picks") {

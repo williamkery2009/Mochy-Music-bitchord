@@ -34,3 +34,6 @@ Now Playing skips repeated FFT work while retaining attack and release smoothing
 Sources > Force Play finds the current recording on one enabled provider. The selected row restarts at zero in the current queue slot. A miss leaves playback intact. A later stream failure stops with an explicit error. The selection applies to the live queue entry and does not set a global preference. Normal source eligibility, output and account checks still apply. Local folders, WebDAV and SMB are libraries, outside the streaming resolver.
 
 The player sheet requests the preferred supported display rate when performance mode is enabled. The two ambient effects share a bounded cache of 128px thumbnails. The cover itself retains its original resolution. Frame time now measures the average, P95 and missed deadlines over 60 reported frames on Android 12 and newer.
+
+## 0.8.1 Pulse
+Remove the signed-out Home banner. Account access remains available from the profile and the optional connection step. Welcome uses one keyboard inset adjustment, a stable heading, and scrollable overflow for short windows. Restore the previous soft input mode after setup. The Android smoke test captures the name field before focus, with a visible keyboard, after typing and after skipping sign-in.
