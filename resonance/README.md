@@ -8,3 +8,6 @@ Apply preview.patch after android.patch (build.sh does this automatically). The 
 
 ## 0.3.0 live
 The live branch applies live.patch after preview.patch. Portrait Now Playing can show a spectrum or a waveform. Settings > Playback > Mochy visualizer controls this. Show over synced lines gives it priority. Tap the picture to open lyrics. Direct output routes that bypass the float processor retain the ordinary player. The probe works on a copy of playback samples in a bounded, in-memory ring. No recording permission or audio upload. Adapted from the Mochy Music AudioTap.kt in this repository. CI exercises local WAV playback on an isolated Android emulator.
+
+## 0.4.0 motion
+Apply motion.patch after live.patch. The package app.williamkery.resonance.motion can coexist with Live. The seek fill reads position in draw, the timestamps update on second boundaries, and lyric focus is cached between start and end events. The spectrum uses display-timed interpolation with separate worker analysis. The CI test measures an 18-second playback segment on the software emulator and attempts a comparison against the original Live APK from run 49214799817 while that artifact is available.

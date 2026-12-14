@@ -1,30 +1,30 @@
 set -eu
-mkdir -p proof
-app=app.williamkery.resonance.live
+mkdir -p "proof/$1"
+app=app.williamkery.resonance.$1
 adb shell wm size 720x1600
 adb shell wm density 320
-adb install Resonance-universal.apk
+adb install "$2"
 adb logcat -c
 adb shell monkey -p "$app" -c android.intent.category.LAUNCHER 1
 sleep 14
-adb exec-out screencap -p >proof/onboarding.png
-adb shell dumpsys gfxinfo "$app" >proof/frames.txt
-adb logcat -b crash -d >proof/crash.txt
+adb exec-out screencap -p >proof/$1/onboarding.png
+adb shell dumpsys gfxinfo "$app" >proof/$1/frames.txt
+adb logcat -b crash -d >proof/$1/crash.txt
 adb shell pidof "$app"
-! grep -F "$app" proof/crash.txt
+! grep -F "$app" proof/$1/crash.txt
 adb shell input tap 320 1160
 sleep 3
 adb shell input text Listener
 sleep 2
 adb shell input keyevent 66
 sleep 4
-adb exec-out screencap -p >proof/step2.png
+adb exec-out screencap -p >proof/$1/step2.png
 adb shell input tap 355 1456
 sleep 9
-adb exec-out screencap -p >proof/after.png
-adb logcat -b crash -d >proof/crash.txt
+adb exec-out screencap -p >proof/$1/after.png
+adb logcat -b crash -d >proof/$1/crash.txt
 adb shell pidof "$app"
-! grep -F "$app" proof/crash.txt
+! grep -F "$app" proof/$1/crash.txt
 python3 - <<'PY'
 import math,array,wave
 with wave.open('/tmp/Resonance.wav','wb') as f:
@@ -46,11 +46,14 @@ adb shell am start -a android.intent.action.VIEW -d file:///sdcard/Music/Resonan
 sleep 7
 adb shell am start -n "$app/com.music.bitchord.MainActivity" --ez bitchord.openPlayer true
 sleep 12
-adb exec-out screencap -p >proof/player.png
-sleep 3
-adb exec-out screencap -p >proof/playing.png
-adb shell dumpsys media_session >proof/session.txt
-adb shell dumpsys gfxinfo "$app" >proof/player-frames.txt
-adb logcat -b crash -d >proof/crash.txt
+adb exec-out screencap -p >proof/$1/player.png
+adb shell dumpsys gfxinfo "$app" reset >/dev/null
+sleep 18
+adb exec-out screencap -p >proof/$1/playing.png
+adb shell dumpsys media_session >proof/$1/session.txt
+adb shell dumpsys gfxinfo "$app" >proof/$1/player-frames.txt
+adb logcat -b crash -d >proof/$1/crash.txt
 adb shell pidof "$app"
-! grep -F "$app" proof/crash.txt
+! grep -F "$app" proof/$1/crash.txt
+
+adb shell am force-stop "$app"

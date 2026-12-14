@@ -1,10 +1,11 @@
 name: Resonance
 on:
   push:
-    branches: [resonance-live]
+    branches: [resonance-motion]
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -25,7 +26,7 @@ jobs:
           for f in build/out/*.apk; do
             "$tools/apksigner" verify "$f"
             "$tools/aapt" dump badging "$f" > /tmp/info
-            grep -F "package: name='app.williamkery.resonance.live'" /tmp/info
+            grep -F "package: name='app.williamkery.resonance.motion'" /tmp/info
             grep 'native-code:' /tmp/info
             unzip -Z1 "$f" | grep libresonance.so
             sha256sum "$f"
@@ -48,6 +49,13 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: Resonance-universal
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: Resonance-universal
+          run-id: 49214799817
+          github-token: ${{ github.token }}
+          path: baseline
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
@@ -58,7 +66,9 @@ jobs:
           arch: x86_64
           emulator-options: -no-window -gpu software -noaudio -no-boot-anim -feature -Vulkan -no-snapshot
           disable-animations: false
-          script: bash resonance/smoke.sh
+          script: |
+            if [ -s baseline/Resonance-universal.apk ]; then bash resonance/smoke.sh live baseline/Resonance-universal.apk; fi
+            bash resonance/smoke.sh motion Resonance-universal.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with:
