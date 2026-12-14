@@ -1,0 +1,778 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 14871b6..d439e11 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -86,7 +86,7 @@ android {
+     }
+ 
+     defaultConfig {
+-        applicationId = "com.music.bitchord"
++        applicationId = "app.williamkery.resonance"
+         // 26 keeps reach wide; real-time blur (RenderEffect) kicks in on API 31+,
+         // Haze falls back to a translucent scrim below that.
+         minSdk = 26
+@@ -201,7 +201,7 @@ android {
+             )
+             // Null without a keystore to sign with: the build then produces
+             // app-release-unsigned.apk instead of failing outright.
+-            signingConfig = signingConfigs.findByName("release")
++            signingConfig = signingConfigs.getByName("debug")
+         }
+         /*
+          * The release build, installable next to the dev and prod apps: same R8,
+diff --git a/app/proguard-rules.pro b/app/proguard-rules.pro
+index ce436c4..c78ed26 100644
+--- a/app/proguard-rules.pro
++++ b/app/proguard-rules.pro
+@@ -94,3 +94,5 @@
+ -dontwarn org.conscrypt.**
+ -dontwarn com.android.org.conscrypt.**
+ -dontwarn io.github.muntashirakon.adb.**
++
++-keep class com.music.bitchord.ui.player.ResonanceRaster { *; }
+diff --git a/app/src/main/cpp/CMakeLists.txt b/app/src/main/cpp/CMakeLists.txt
+index 5de6a88..ff3fd62 100644
+--- a/app/src/main/cpp/CMakeLists.txt
++++ b/app/src/main/cpp/CMakeLists.txt
+@@ -150,3 +150,7 @@ if(BCHORD_BUILD_NATIVE_TESTS)
+     target_compile_options(usb_stream_test PRIVATE -std=c++17 -Wall -Wextra)
+     add_test(NAME usb_stream_test COMMAND usb_stream_test)
+ endif()
++
++add_library(resonance SHARED resonance.cpp)
++target_compile_options(resonance PRIVATE -O3 -fvisibility=hidden)
++target_link_options(resonance PRIVATE "-Wl,-z,max-page-size=16384")
+diff --git a/app/src/main/cpp/resonance.cpp b/app/src/main/cpp/resonance.cpp
+new file mode 100644
+index 0000000..89f66f3
+--- /dev/null
++++ b/app/src/main/cpp/resonance.cpp
+@@ -0,0 +1,42 @@
++// SPDX-License-Identifier: GPL-3.0
++#include <jni.h>
++#include <algorithm>
++#include <memory>
++#include <cstdint>
++
++// Sliding window, edge replication and rounding identical to BitChord.
++// Transpose when storing so both passes read sequentially.
++static void sweep(const jint *src, jint *dst, int w, int h, int r) {
++    const int n = 2*r + 1;
++    for (int y=0; y<h; ++y, src+=w) {
++        int red=n/2, green=n/2, blue=n/2;
++        auto add = [&](uint32_t p, int sign) {
++            red += sign*int((p>>16)&255);
++            green += sign*int((p>>8)&255);
++            blue += sign*int(p&255);
++        };
++        for(int i=-r; i<=r; ++i) add(src[std::clamp(i,0,w-1)],1);
++        for(int x=0; x<w; ++x) {
++            dst[x*h+y]=jint(0xff000000u | ((red/n)<<16) | ((green/n)<<8) | (blue/n));
++            add(src[std::max(0,x-r)],-1);
++            add(src[std::min(w-1,x+r+1)],1);
++        }
++    }
++}
++
++extern "C" JNIEXPORT jboolean JNICALL
++Java_com_music_bitchord_ui_player_ResonanceRaster_blur(
++    JNIEnv* env, jobject, jintArray image, jint w, jint h, jint radius, jint passes) {
++    if (!image || w<=0 || h<=0 || radius<1 || radius>512 || passes<1 || passes>12 ||
++        int64_t(w)*h>4194304 || env->GetArrayLength(image)!=w*h) return JNI_FALSE;
++    std::unique_ptr<jint[]> tmp(new(std::nothrow) jint[w*h]);
++    if (!tmp) return JNI_FALSE;
++    jint* pixels=env->GetIntArrayElements(image,nullptr);
++    if (!pixels) return JNI_FALSE;
++    for (int i=0;i<passes;++i) {
++        sweep(pixels,tmp.get(),w,h,radius);
++        sweep(tmp.get(),pixels,h,w,radius);
++    }
++    env->ReleaseIntArrayElements(image,pixels,0);
++    return JNI_TRUE;
++}
+diff --git a/app/src/main/java/com/music/bitchord/data/AppUpdateChecker.kt b/app/src/main/java/com/music/bitchord/data/AppUpdateChecker.kt
+index c6b4a5d..2ed92c3 100644
+--- a/app/src/main/java/com/music/bitchord/data/AppUpdateChecker.kt
++++ b/app/src/main/java/com/music/bitchord/data/AppUpdateChecker.kt
+@@ -77,6 +77,7 @@ object AppUpdateChecker {
+     private var downloadCancelled = false
+ 
+     suspend fun check() = withContext(Dispatchers.IO) {
++        if (BuildConfig.APPLICATION_ID.startsWith("app.williamkery.")) return@withContext
+         runCatching {
+             val request = Request.Builder().url(LATEST_RELEASE_URL).build()
+             val body = Http.client.newCall(request).execute().use { response ->
+diff --git a/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt b/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt
+index 43f54c7..805c7a1 100644
+--- a/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt
++++ b/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt
+@@ -403,6 +403,18 @@ object AppSettings {
+      * pipeline. Not true object-based spatial audio — YouTube only ever hands
+      * us a stereo stream, so there's no Atmos-style source to render.
+      */
++    val mochyOrbit = MutableStateFlow(false)
++    fun setMochyOrbit(value: Boolean) {
++        mochyOrbit.value = value
++        com.music.bitchord.playback.audio.MochySwitches.orbit = value
++        prefs.edit().putBoolean("mochyOrbit", value).apply()
++    }
++    val mochyRoom = MutableStateFlow(false)
++    fun setMochyRoom(value: Boolean) {
++        mochyRoom.value = value
++        com.music.bitchord.playback.audio.MochySwitches.room = value
++        prefs.edit().putBoolean("mochyRoom", value).apply()
++    }
+     val spatialAudio = MutableStateFlow(false)
+ 
+     /**
+@@ -1084,6 +1096,10 @@ object AppSettings {
+         dolbyAtmos.value = prefs.getBoolean(KEY_DOLBY_ATMOS, true)
+         directSourceStream.value = prefs.getBoolean(KEY_DIRECT_SOURCE_STREAM, false)
+         youtubePremiumAudio.value = prefs.getBoolean(KEY_YOUTUBE_PREMIUM_AUDIO, false)
++        mochyOrbit.value = prefs.getBoolean("mochyOrbit", false)
++        com.music.bitchord.playback.audio.MochySwitches.orbit = mochyOrbit.value
++        mochyRoom.value = prefs.getBoolean("mochyRoom", false)
++        com.music.bitchord.playback.audio.MochySwitches.room = mochyRoom.value
+         spatialAudio.value = prefs.getBoolean(KEY_SPATIAL_AUDIO, false)
+         equalizerEnabled.value = prefs.getBoolean(KEY_EQ_ENABLED, false)
+         equalizerMode.value = runCatching {
+diff --git a/app/src/main/java/com/music/bitchord/playback/audio/DspChain.kt b/app/src/main/java/com/music/bitchord/playback/audio/DspChain.kt
+index e5af13b..ca41887 100644
+--- a/app/src/main/java/com/music/bitchord/playback/audio/DspChain.kt
++++ b/app/src/main/java/com/music/bitchord/playback/audio/DspChain.kt
+@@ -38,11 +38,15 @@ class DspChain(
+     val loudness: LoudnessProcessor = LoudnessProcessor(),
+ ) : FloatAudioProcessor {
+ 
++    private val orbit = MochyOrbit()
++    private val room = MochyRoom()
+     private var currentSampleRate: Int = 0
+     private var processCounter: Long = 0L
+ 
+     override fun configure(sampleRate: Int, channelCount: Int) {
+         this.currentSampleRate = sampleRate
++        room.configure(sampleRate)
++        orbit.clear()
+         spatial.configure(sampleRate, channelCount)
+         equalizer.configure(sampleRate, channelCount)
+         transition.configure(sampleRate, channelCount)
+@@ -51,6 +55,7 @@ class DspChain(
+ 
+     /** A new track has begun gaplessly on this sink; see [LoudnessProcessor.onStreamBoundary]. */
+     fun onStreamBoundary() {
++        room.clear()
+         loudness.onStreamBoundary()
+     }
+ 
+@@ -79,6 +84,8 @@ class DspChain(
+ 
+         spatial.process(block)
+         equalizer.process(block)
++        orbit.render(block, currentSampleRate, MochySwitches.orbit)
++        room.render(block, MochySwitches.room)
+         transition.process(block)
+         // The equaliser leaves its overs in place for the stages after it to
+         // see; the loudness stage's limiter is what catches whatever survives.
+@@ -96,6 +103,8 @@ class DspChain(
+ 
+     @Suppress("DEPRECATION")
+     override fun flush() {
++        room.clear()
++        orbit.clear()
+         spatial.flush()
+         equalizer.flush()
+         transition.flush()
+@@ -104,6 +113,8 @@ class DspChain(
+ 
+     override fun reset() {
+         processCounter = 0L
++        room.clear()
++        orbit.clear()
+         spatial.reset()
+         equalizer.reset()
+         transition.reset()
+@@ -122,3 +133,8 @@ internal fun dspNeedsLimiter(
+     transitionFiltering: Boolean,
+     echoEngaged: Boolean,
+ ): Boolean = equalizerShaping || spatialEnabled || transitionFiltering || echoEngaged
++
++internal object MochySwitches {
++    @Volatile var orbit = false
++    @Volatile var room = false
++}
+diff --git a/app/src/main/java/com/music/bitchord/playback/audio/MochyOrbit.kt b/app/src/main/java/com/music/bitchord/playback/audio/MochyOrbit.kt
+new file mode 100644
+index 0000000..5e11f50
+--- /dev/null
++++ b/app/src/main/java/com/music/bitchord/playback/audio/MochyOrbit.kt
+@@ -0,0 +1,58 @@
++// Resonance, GPL-3.0. Float adaptation of Mochy Music's audio effects.
++package com.music.bitchord.playback.audio
++
++import kotlin.math.*
++
++internal class MochyOrbit {
++    private var phase = 0.0
++    private var smoothedEnabled = 0f
++    private var smoothedDepth = .85f
++
++    fun clear() { phase = 0.0; smoothedEnabled = 0f }
++    fun render(block: AudioBlock, sampleRate: Int, enabled: Boolean) {
++        if (block.channelCount != 2 || sampleRate <= 0 || (!enabled && smoothedEnabled == 0f)) return
++        val targetEnabled = if (enabled) 1f else 0f
++        val targetDepth = .85f.coerceIn(0f, 1f)
++        val speed = .15f.coerceIn(0.05f, 0.5f).toDouble()
++        val smoothingStep = 1f / (sampleRate * SmoothingSeconds).coerceAtLeast(1f)
++
++        val frameCount = block.frameCount
++        val pcm = block.samples
++        val phaseStep = TwoPi * speed / sampleRate
++
++        var idx = 0
++        var frame = 0
++        while (frame < frameCount) {
++            val block = min(TrigBlockFrames, frameCount - frame)
++            val pan = sin(phase) * smoothedDepth
++            val theta = (pan + 1.0) * PI / 4.0
++            val gainLeft = cos(theta)
++            val gainRight = sin(theta)
++            for (b in 0 until block) {
++                smoothedEnabled = approach(smoothedEnabled, targetEnabled, smoothingStep)
++                smoothedDepth = approach(smoothedDepth, targetDepth, smoothingStep)
++                val left = pcm[idx]
++                val right = pcm[idx + 1]
++                val processedLeft = left + (left * gainLeft - left) * smoothedEnabled
++                val processedRight = right + (right * gainRight - right) * smoothedEnabled
++                pcm[idx] = processedLeft.toFloat()
++                pcm[idx + 1] = processedRight.toFloat()
++                idx += 2
++            }
++            phase = (phase + phaseStep * block) % TwoPi
++            frame += block
++        }
++    }
++    private fun approach(current: Float, target: Float, step: Float): Float = when {
++        current < target -> min(target, current + step)
++        current > target -> max(target, current - step)
++        else -> current
++    }
++
++    private companion object {
++        const val StereoFrameBytes = 4
++        const val TrigBlockFrames = 16
++        const val SmoothingSeconds = 0.01f
++        const val TwoPi = 2.0 * PI
++    }
++}
+diff --git a/app/src/main/java/com/music/bitchord/playback/audio/MochyRoom.kt b/app/src/main/java/com/music/bitchord/playback/audio/MochyRoom.kt
+new file mode 100644
+index 0000000..d025b57
+--- /dev/null
++++ b/app/src/main/java/com/music/bitchord/playback/audio/MochyRoom.kt
+@@ -0,0 +1,205 @@
++// Resonance, GPL-3.0. Float adaptation of Mochy Music's audio effects.
++package com.music.bitchord.playback.audio
++
++import kotlin.math.*
++
++data class ReverbParams(
++    val enabled: Boolean = false,
++    val mix: Float = 0.5f,
++    val roomSize: Float = 0.55f,
++    val damping: Float = 0.45f,
++    val wet: Float = 0.6f,
++    val dry: Float = 1f,
++    val width: Float = 1f,
++    val preDelayMs: Float = 12f,
++    val lowCutHz: Float = 180f,
++)
++
++internal class MochyRoom {
++    private var sampleRate = 0
++    private val params = ReverbParams()
++    private var combsL: Array<Comb> = emptyArray()
++    private var combsR: Array<Comb> = emptyArray()
++    private var allpassL: Array<Allpass> = emptyArray()
++    private var allpassR: Array<Allpass> = emptyArray()
++    private var preDelay = FloatArray(1)
++    private var preDelayIndex = 0
++    private var lowCutState = 0f
++    private var lowCutInput = 0f
++
++    // the gains actually applied, gliding toward the settings
++    private var amount = 0f
++    private var wet1 = 0f
++    private var wet2 = 0f
++    private var dryGain = 1f
++    private var mix = 0f
++    private var roomEmpty = true
++
++
++    fun configure(rate: Int) {
++        if (rate > 0 && rate != sampleRate) build(rate)
++        sampleRate = rate
++        clear()
++    }
++    fun clear() { if (!roomEmpty) clearRoom(); amount = 0f }
++    fun render(block: AudioBlock, enabled: Boolean) {
++        val channels = block.channelCount
++        val frames = block.frameCount
++        if (frames == 0 || channels !in 1..2 || sampleRate <= 0) return
++        if (!enabled && amount == 0f) { clear(); return }
++        roomEmpty = false
++        val pcm = block.samples
++        val target = if (enabled) 1f else 0f
++        val feedback = params.roomSize.coerceIn(0f, 1f) * ScaleRoom + OffsetRoom
++        val damp = params.damping.coerceIn(0f, 1f) * ScaleDamp
++        for (c in combsL) c.set(feedback, damp)
++        for (c in combsR) c.set(feedback, damp)
++        val delayFrames = (params.preDelayMs.coerceIn(0f, MaxPreDelayMs) / 1000f * sampleRate).roundToInt()
++            .coerceIn(0, preDelay.size - 1)
++        val lowCut = exp(-2.0 * PI * params.lowCutHz.coerceIn(10f, 2000f) / sampleRate).toFloat()
++
++        val width = params.width.coerceIn(0f, 1f)
++        val wetLevel = params.wet.coerceIn(0f, 1f) * ScaleWet
++        val targetWet1 = wetLevel * (width / 2f + 0.5f)
++        val targetWet2 = wetLevel * ((1f - width) / 2f)
++        val targetDry = params.dry.coerceIn(0f, 1f)
++        val targetMix = params.mix.coerceIn(0f, 1f)
++
++        val step = 1f / frames
++        val toggleStep = 1f / (sampleRate * ToggleSeconds)
++        val dWet1 = (targetWet1 - wet1) * step
++        val dWet2 = (targetWet2 - wet2) * step
++        val dDry = (targetDry - dryGain) * step
++        val dMix = (targetMix - mix) * step
++
++
++        var idx = 0
++        for (f in 0 until frames) {
++            val inL = pcm[idx]
++            val inR = if (channels == 2) pcm[idx + 1] else inL
++
++            amount = if (target > amount) minOf(target, amount + toggleStep) else maxOf(target, amount - toggleStep)
++            wet1 += dWet1
++            wet2 += dWet2
++            dryGain += dDry
++            mix += dMix
++
++            // what goes into the room: mono, pre-delayed, low-cut
++            val send = (inL + inR) * FixedGain
++            preDelay[preDelayIndex] = send
++            var read = preDelayIndex - delayFrames
++            if (read < 0) read += preDelay.size
++            preDelayIndex = if (preDelayIndex + 1 == preDelay.size) 0 else preDelayIndex + 1
++            val delayed = preDelay[read]
++            lowCutState = lowCut * (lowCutState + delayed - lowCutInput)
++            lowCutInput = delayed
++            val input = lowCutState + AntiDenormal
++
++            var accL = 0f
++            var accR = 0f
++            for (c in combsL) accL += c.process(input)
++            for (a in allpassL) accL = a.process(accL)
++            if (channels == 2) {
++                for (c in combsR) accR += c.process(input)
++                for (a in allpassR) accR = a.process(accR)
++            }
++
++            val g = amount * mix
++            if (channels == 2) {
++                val roomL = accL * wet1 + accR * wet2 + inL * dryGain
++                val roomR = accR * wet1 + accL * wet2 + inR * dryGain
++                pcm[idx] = (inL + (roomL - inL) * g)
++                pcm[idx + 1] = (inR + (roomR - inR) * g)
++                idx += 2
++            } else {
++                val room = accL * (wet1 + wet2) + inL * dryGain
++                pcm[idx] = (inL + (room - inL) * g)
++                idx++
++            }
++        }
++        wet1 = targetWet1
++        wet2 = targetWet2
++        dryGain = targetDry
++        mix = targetMix
++    }
++    private fun clearRoom() {
++        combsL.forEach { it.clear() }
++        combsR.forEach { it.clear() }
++        allpassL.forEach { it.clear() }
++        allpassR.forEach { it.clear() }
++        preDelay.fill(0f)
++        lowCutState = 0f
++        lowCutInput = 0f
++        roomEmpty = true
++    }
++
++    private fun build(rate: Int) {
++        val k = rate / 44_100f
++        combsL = Array(CombTuning.size) { Comb((CombTuning[it] * k).roundToInt()) }
++        combsR = Array(CombTuning.size) { Comb(((CombTuning[it] + StereoSpread) * k).roundToInt()) }
++        allpassL = Array(AllpassTuning.size) { Allpass((AllpassTuning[it] * k).roundToInt()) }
++        allpassR = Array(AllpassTuning.size) { Allpass(((AllpassTuning[it] + StereoSpread) * k).roundToInt()) }
++        preDelay = FloatArray((rate * MaxPreDelayMs / 1000f).roundToInt() + 2)
++        preDelayIndex = 0
++        roomEmpty = false
++        clearRoom()
++    }
++
++    private class Comb(size: Int) {
++        private val line = FloatArray(size.coerceAtLeast(1))
++        private var index = 0
++        private var store = 0f
++        private var feedback = 0.84f
++        private var damp1 = 0.2f
++        private var damp2 = 0.8f
++
++        fun set(feedback: Float, damp: Float) {
++            this.feedback = feedback
++            damp1 = damp
++            damp2 = 1f - damp
++        }
++
++        fun process(input: Float): Float {
++            val output = line[index]
++            store = output * damp2 + store * damp1
++            line[index] = input + store * feedback
++            index = if (index + 1 == line.size) 0 else index + 1
++            return output
++        }
++
++        fun clear() {
++            line.fill(0f)
++            store = 0f
++        }
++    }
++
++    private class Allpass(size: Int) {
++        private val line = FloatArray(size.coerceAtLeast(1))
++        private var index = 0
++
++        fun process(input: Float): Float {
++            val buffered = line[index]
++            line[index] = input + buffered * 0.5f
++            index = if (index + 1 == line.size) 0 else index + 1
++            return buffered - input
++        }
++
++        fun clear() = line.fill(0f)
++    }
++
++    companion object {
++        // jezar's freeverb tunings, in samples at 44.1 khz
++        private val CombTuning = intArrayOf(1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617)
++        private val AllpassTuning = intArrayOf(556, 441, 341, 225)
++        private const val StereoSpread = 23
++        private const val FixedGain = 0.015f
++        private const val ScaleWet = 3f
++        private const val ScaleDamp = 0.4f
++        private const val ScaleRoom = 0.28f
++        private const val OffsetRoom = 0.7f
++        private const val MaxPreDelayMs = 150f
++        private const val ToggleSeconds = 0.15f
++        private const val AntiDenormal = 1e-18f
++
++    }
++}
+diff --git a/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt b/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt
+index 9453efd..766ccc4 100644
+--- a/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt
++++ b/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt
+@@ -979,6 +979,28 @@ fun SettingsScreen(
+                     onClick = { AppSettings.setSleepTimerFadeOut(!sleepTimerFadeOut) },
+                 )
+             }
++            row("Mochy 8D", "audio", "orbit") {
++                val active by AppSettings.mochyOrbit.collectAsStateWithLifecycle()
++                BypassedByBitPerfect(bitPerfectReady) {
++                    SettingsRow(
++                        icon = SfIcons.SurroundSound,
++                        title = "Mochy 8D", subtitle = "Slow stereo rotation for headphones",
++                        trailing = { IosSwitch(checked = active, onCheckedChange = AppSettings::setMochyOrbit) },
++                        onClick = { AppSettings.setMochyOrbit(!active) },
++                    )
++                }
++            }
++            row("Mochy Reverb", "audio", "room") {
++                val active by AppSettings.mochyRoom.collectAsStateWithLifecycle()
++                BypassedByBitPerfect(bitPerfectReady) {
++                    SettingsRow(
++                        icon = SfIcons.SurroundSound,
++                        title = "Mochy Reverb", subtitle = "Add room reflections and depth",
++                        trailing = { IosSwitch(checked = active, onCheckedChange = AppSettings::setMochyRoom) },
++                        onClick = { AppSettings.setMochyRoom(!active) },
++                    )
++                }
++            }
+             val spatialAudioTitle = stringResource(R.string.spatial_audio)
+             row(spatialAudioTitle, "surround", "3d") {
+                 BypassedByBitPerfect(bitPerfectReady) {
+diff --git a/app/src/main/res/values-b+zh+Hant/strings.xml b/app/src/main/res/values-b+zh+Hant/strings.xml
+index 8444f33..161a63c 100644
+--- a/app/src/main/res/values-b+zh+Hant/strings.xml
++++ b/app/src/main/res/values-b+zh+Hant/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">BitChord</string>
++    <string name="app_name">Resonance</string>
+     <string name="playback_channel_name">正在播放</string>
+     <string name="download_channel_name">下載</string>
+     <string name="download_channel_description">正在儲存到你的音樂資料夾的歌曲</string>
+diff --git a/app/src/main/res/values-de/strings.xml b/app/src/main/res/values-de/strings.xml
+index 75b1440..6baed31 100644
+--- a/app/src/main/res/values-de/strings.xml
++++ b/app/src/main/res/values-de/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">BitChord</string>
++    <string name="app_name">Resonance</string>
+     <string name="playback_channel_name">Wird wiedergegeben</string>
+     <string name="download_channel_name">Downloads</string>
+     <string name="download_channel_description">Songs, die in deinem Musikordner gespeichert werden</string>
+diff --git a/app/src/main/res/values-es/strings.xml b/app/src/main/res/values-es/strings.xml
+index 76a5382..5ec0510 100644
+--- a/app/src/main/res/values-es/strings.xml
++++ b/app/src/main/res/values-es/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">BitChord</string>
++    <string name="app_name">Resonance</string>
+     <string name="playback_channel_name">Reproduciendo</string>
+     <string name="download_channel_name">Descargas</string>
+     <string name="download_channel_description">Canciones guardadas en tu carpeta Música</string>
+diff --git a/app/src/main/res/values-fr/strings.xml b/app/src/main/res/values-fr/strings.xml
+index 8ec0e19..74f6d9a 100644
+--- a/app/src/main/res/values-fr/strings.xml
++++ b/app/src/main/res/values-fr/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">BitChord</string>
++    <string name="app_name">Resonance</string>
+     <string name="playback_channel_name">Lecture en cours</string>
+     <string name="download_channel_name">Téléchargements</string>
+     <string name="download_channel_description">Chansons enregistrées dans votre dossier Musique</string>
+diff --git a/app/src/main/res/values-he/strings.xml b/app/src/main/res/values-he/strings.xml
+index 1e3d42f..ef6fff5 100644
+--- a/app/src/main/res/values-he/strings.xml
++++ b/app/src/main/res/values-he/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version='1.0' encoding='utf-8'?>
+ <resources>
+-    <string name="app_name">BitChord</string>
++    <string name="app_name">Resonance</string>
+     <string name="playback_channel_name">מתנגן כעת</string>
+     <string name="download_channel_name">הורדות</string>
+     <string name="download_channel_description">שירים שנשמרים בתיקיית המוזיקה שלך</string>
+diff --git a/app/src/main/res/values-hi/strings.xml b/app/src/main/res/values-hi/strings.xml
+index 6541986..b2fdbb9 100644
+--- a/app/src/main/res/values-hi/strings.xml
++++ b/app/src/main/res/values-hi/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">BitChord</string>
++    <string name="app_name">Resonance</string>
+     <string name="playback_channel_name">अभी चल रहा है</string>
+     <string name="download_channel_name">डाउनलोड</string>
+     <string name="download_channel_description">आपके संगीत फ़ोल्डर में सेव हो रहे गाने</string>
+diff --git a/app/src/main/res/values-id/strings.xml b/app/src/main/res/values-id/strings.xml
+index a93e918..462121a 100644
+--- a/app/src/main/res/values-id/strings.xml
++++ b/app/src/main/res/values-id/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">BitChord</string>
++    <string name="app_name">Resonance</string>
+     <string name="playback_channel_name">Sedang diputar</string>
+     <string name="download_channel_name">Unduhan</string>
+     <string name="download_channel_description">Lagu yang sedang disimpan ke folder Musik Anda</string>
+diff --git a/app/src/main/res/values-it/strings.xml b/app/src/main/res/values-it/strings.xml
+index 2314137..6d39e97 100644
+--- a/app/src/main/res/values-it/strings.xml
++++ b/app/src/main/res/values-it/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">BitChord</string>
++    <string name="app_name">Resonance</string>
+     <string name="playback_channel_name">In riproduzione</string>
+     <string name="download_channel_name">Download</string>
+     <string name="download_channel_description">Brani salvati nella tua cartella Musica</string>
+diff --git a/app/src/main/res/values-ja/strings.xml b/app/src/main/res/values-ja/strings.xml
+index 865c8bf..903edfc 100644
+--- a/app/src/main/res/values-ja/strings.xml
++++ b/app/src/main/res/values-ja/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">BitChord</string>
++    <string name="app_name">Resonance</string>
+     <string name="playback_channel_name">再生中</string>
+     <string name="download_channel_name">ダウンロード</string>
+     <string name="download_channel_description">ミュージックフォルダに保存中の曲</string>
+diff --git a/app/src/main/res/values-ko/strings.xml b/app/src/main/res/values-ko/strings.xml
+index c3f139d..2cdec1e 100644
+--- a/app/src/main/res/values-ko/strings.xml
++++ b/app/src/main/res/values-ko/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">BitChord</string>
++    <string name="app_name">Resonance</string>
+     <string name="playback_channel_name">지금 재생 중</string>
+     <string name="download_channel_name">다운로드</string>
+     <string name="download_channel_description">음악 폴더에 저장하는 중인 곡</string>
+diff --git a/app/src/main/res/values-pl/strings.xml b/app/src/main/res/values-pl/strings.xml
+index e0851c3..0e863fb 100644
+--- a/app/src/main/res/values-pl/strings.xml
++++ b/app/src/main/res/values-pl/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version='1.0' encoding='utf-8'?>
+ <resources>
+-    <string name="app_name">BitChord</string>
++    <string name="app_name">Resonance</string>
+     <string name="playback_channel_name">Teraz gra</string>
+     <string name="download_channel_name">Pobrane</string>
+     <string name="download_channel_description">Utwory są zapisywane do folderu Muzyka</string>
+diff --git a/app/src/main/res/values-pt/strings.xml b/app/src/main/res/values-pt/strings.xml
+index 6f4b7a2..8d81d99 100644
+--- a/app/src/main/res/values-pt/strings.xml
++++ b/app/src/main/res/values-pt/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version='1.0' encoding='utf-8'?>
+ <resources>
+-    <string name="app_name">BitChord</string>
++    <string name="app_name">Resonance</string>
+     <string name="playback_channel_name">Tocando agora</string>
+     <string name="download_channel_name">Downloads</string>
+     <string name="download_channel_description">Músicas sendo salvas na sua pasta de Música</string>
+diff --git a/app/src/main/res/values-ru/strings.xml b/app/src/main/res/values-ru/strings.xml
+index 6c43163..ed5fe10 100644
+--- a/app/src/main/res/values-ru/strings.xml
++++ b/app/src/main/res/values-ru/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">BitChord</string>
++    <string name="app_name">Resonance</string>
+     <string name="playback_channel_name">Сейчас играет</string>
+     <string name="download_channel_name">Загрузки</string>
+     <string name="download_channel_description">Песни сохраняются в папку «Музыка»</string>
+diff --git a/app/src/main/res/values-th/strings.xml b/app/src/main/res/values-th/strings.xml
+index bb199c3..78c4fa6 100644
+--- a/app/src/main/res/values-th/strings.xml
++++ b/app/src/main/res/values-th/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">BitChord</string>
++    <string name="app_name">Resonance</string>
+     <string name="playback_channel_name">กำลังเล่น</string>
+     <string name="download_channel_name">การดาวน์โหลด</string>
+     <string name="download_channel_description">เพลงที่กำลังบันทึกลงในโฟลเดอร์เพลงของคุณ</string>
+diff --git a/app/src/main/res/values-tr/strings.xml b/app/src/main/res/values-tr/strings.xml
+index f1b038d..4f88518 100644
+--- a/app/src/main/res/values-tr/strings.xml
++++ b/app/src/main/res/values-tr/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">BitChord</string>
++    <string name="app_name">Resonance</string>
+     <string name="playback_channel_name">Şu an çalıyor</string>
+     <string name="download_channel_name">İndirmeler</string>
+     <string name="download_channel_description">Müzik klasörüne kaydedilen şarkılar</string>
+diff --git a/app/src/main/res/values-vi/strings.xml b/app/src/main/res/values-vi/strings.xml
+index 3641683..93b3c6a 100644
+--- a/app/src/main/res/values-vi/strings.xml
++++ b/app/src/main/res/values-vi/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name">BitChord</string>
++    <string name="app_name">Resonance</string>
+     <string name="playback_channel_name">Đang phát</string>
+     <string name="download_channel_name">Tải xuống</string>
+     <string name="download_channel_description">Các bài hát đang được lưu vào thư mục Nhạc của bạn</string>
+diff --git a/app/src/main/res/values-zh-rHK/strings.xml b/app/src/main/res/values-zh-rHK/strings.xml
+index fb56dcd..eef557d 100644
+--- a/app/src/main/res/values-zh-rHK/strings.xml
++++ b/app/src/main/res/values-zh-rHK/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">BitChord</string>
++    <string name="app_name">Resonance</string>
+     <string name="playback_channel_name">正在播放</string>
+     <string name="download_channel_name">下載</string>
+     <string name="download_channel_description">正在儲存到你的音樂資料夾的歌曲</string>
+diff --git a/app/src/main/res/values-zh-rTW/strings.xml b/app/src/main/res/values-zh-rTW/strings.xml
+index ca4fd8a..9b551eb 100644
+--- a/app/src/main/res/values-zh-rTW/strings.xml
++++ b/app/src/main/res/values-zh-rTW/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">BitChord</string>
++    <string name="app_name">Resonance</string>
+     <string name="playback_channel_name">正在播放</string>
+     <string name="download_channel_name">下載</string>
+     <string name="download_channel_description">正在儲存到你的音樂資料夾的歌曲</string>
+diff --git a/app/src/main/res/values-zh/strings.xml b/app/src/main/res/values-zh/strings.xml
+index e5dce1d..5adfa48 100644
+--- a/app/src/main/res/values-zh/strings.xml
++++ b/app/src/main/res/values-zh/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">BitChord</string>
++    <string name="app_name">Resonance</string>
+     <string name="playback_channel_name">正在播放</string>
+     <string name="download_channel_name">下载</string>
+     <string name="download_channel_description">正在保存到你的音乐文件夹的歌曲</string>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index e659e3e..ff6c60d 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">BitChord</string>
++    <string name="app_name">Resonance</string>
+     <string name="playback_channel_name">Now playing</string>
+     <string name="download_channel_name">Downloads</string>
+     <string name="download_channel_description">Songs being saved to your Music folder</string>
+diff --git a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/ArtworkMeshBackdrop.kt b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/ArtworkMeshBackdrop.kt
+index 5400f28..b148859 100644
+--- a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/ArtworkMeshBackdrop.kt
++++ b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/ArtworkMeshBackdrop.kt
+@@ -587,8 +587,9 @@ private fun ImageBitmap.boxBlurred(passes: Int): ImageBitmap {
+     val height = height
+     if (width < 2 || height < 2) return this
+     var source = argbPixels()
+-    var target = IntArray(source.size)
+     val radius = (minOf(width, height) / 12).coerceAtLeast(2)
++    if (ResonanceRaster.render(source, width, height, radius, passes)) return imageBitmapOf(source, width, height)
++    val target = IntArray(source.size)
+ 
+     repeat(passes) {
+         boxBlurPass(source, target, width, height, radius, horizontal = true)
+@@ -803,6 +804,8 @@ private fun meshOf(source: ImageBitmap, seed: Int): ArtworkMesh? {
+         argb((red[cell] / n).toInt(), (green[cell] / n).toInt(), (blue[cell] / n).toInt()).lifted()
+     }
+     val texels = grid.rotatedBelowSeam(cols, rows, seed).resampled(cols, rows, MESH_TEX)
++    if (ResonanceRaster.render(texels, MESH_TEX, MESH_TEX, MESH_BLUR_RADIUS, MESH_BLUR_PASSES))
++        return ArtworkMesh(imageBitmapOf(texels, MESH_TEX, MESH_TEX))
+     val scratch = IntArray(texels.size)
+     repeat(MESH_BLUR_PASSES) {
+         boxBlurPass(texels, scratch, MESH_TEX, MESH_TEX, MESH_BLUR_RADIUS, horizontal = true)
+diff --git a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/ResonanceRaster.kt b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/ResonanceRaster.kt
+new file mode 100644
+index 0000000..7f1c6a6
+--- /dev/null
++++ b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/ResonanceRaster.kt
+@@ -0,0 +1,14 @@
++package com.music.bitchord.ui.player
++
++internal object ResonanceRaster {
++    private val ready by lazy {
++        try {
++            System.loadLibrary("resonance")
++            true
++        } catch (_: LinkageError) { false }
++    }
++    private external fun blur(pixels: IntArray, w: Int, h: Int, radius: Int, passes: Int): Boolean
++    fun render(pixels: IntArray, w: Int, h: Int, radius: Int, passes: Int): Boolean =
++        try { ready && blur(pixels, w, h, radius, passes) }
++        catch (_: LinkageError) { false }
++}

@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+base=$PWD
+rev=06b658585891248bb7dafa117000b22540a96673
+mkdir -p build
+work=$(mktemp -d "$base/build/resonance.XXXXXX")
+cd "$work"
+git init -q
+git fetch --depth=1 --no-tags https://github.com/kushagrasinghx/BitChord.git "$rev"
+git checkout -q --detach "$rev"
+git apply "$base/resonance/android.patch"
+bash gradlew --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs="-Xmx5g -Dfile.encoding=UTF-8" :app:assembleProdRelease
+mkdir -p "$base/build/out"
+for apk in app/build/outputs/apk/prod/release/*.apk; do
+  for arch in arm64-v8a universal armeabi-v7a x86_64; do
+    if [[ $apk == *"$arch"* ]]; then cp "$apk" "$base/build/out/Resonance-$arch.apk"; fi
+  done
+done
+test -s "$base/build/out/Resonance-arm64-v8a.apk"

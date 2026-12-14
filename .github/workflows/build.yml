@@ -3,7 +3,7 @@ name: CI & Fast Build
 on:
   workflow_dispatch:
   push:
-    branches: [ '**' ]
+    branches-ignore: [resonance]
     paths-ignore:
       - 'README.md'
       - 'fastlane/**'
