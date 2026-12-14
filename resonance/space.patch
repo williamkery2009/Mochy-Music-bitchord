@@ -90,7 +90,7 @@ index 237c3cc..2416a65 100644
              AppSettings.bitPerfectMode.drop(1).collect { requestOutputReconfiguration(rebuild = true) }
          }
 diff --git a/app/src/main/java/com/music/bitchord/playback/audio/PrecisionAudioSink.kt b/app/src/main/java/com/music/bitchord/playback/audio/PrecisionAudioSink.kt
-index 8f4a574..2e32223 100644
+index 8f4a574..b252566 100644
 --- a/app/src/main/java/com/music/bitchord/playback/audio/PrecisionAudioSink.kt
 +++ b/app/src/main/java/com/music/bitchord/playback/audio/PrecisionAudioSink.kt
 @@ -98,6 +98,7 @@ class PrecisionAudioSink(
@@ -114,7 +114,7 @@ index 8f4a574..2e32223 100644
 -                val channelCount = format.channelCount
 +                val mapping = audioSinkConfig.outputChannelMapping
 +                val spatialize = Headphones.supports(format.channelCount, sampleRate) &&
-+                    (mapping == null || (mapping.size == format.channelCount && mapping.indices.all { mapping[it] == it }))
++                    (mapping == null || (mapping.length() == format.channelCount && (0 until mapping.length()).all { mapping[it] == it }))
 +                if (spatialize) headphones = Headphones(format.channelCount, sampleRate, DEFAULT_CAPACITY_FRAMES)
 +                val rendered = if (spatialize) format.buildUpon().setChannelCount(2).build() else format
 +                val channelCount = rendered.channelCount
