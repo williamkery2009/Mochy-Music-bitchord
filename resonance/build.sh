@@ -14,6 +14,7 @@ git apply "$base/resonance/preview.patch"
 git apply "$base/resonance/live.patch"
 git apply "$base/resonance/motion.patch"
 git apply "$base/resonance/studio.patch"
+git apply "$base/resonance/atmos.patch"
 bash gradlew --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs="-Xmx5g -Dfile.encoding=UTF-8" :app:assembleProdRelease
 mkdir -p "$base/build/out"
 for apk in app/build/outputs/apk/prod/release/*.apk; do

@@ -56,4 +56,20 @@ adb logcat -b crash -d >proof/$1/crash.txt
 adb shell pidof "$app"
 ! grep -F "$app" proof/$1/crash.txt
 
+adb push /tmp/Surround.m4a /sdcard/Music/Surround.m4a
+adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Music/Surround.m4a
+sleep 3
+adb shell am start -a android.intent.action.VIEW -d file:///sdcard/Music/Surround.m4a -t audio/mp4 -p "$app"
+sleep 6
+adb shell am start -n "$app/com.music.bitchord.MainActivity" --ez bitchord.openPlayer true
+sleep 8
+adb exec-out screencap -p >proof/$1/surround.png
+adb shell dumpsys media_session >proof/$1/surround-session.txt
+sleep 6
+adb exec-out screencap -p >proof/$1/surround2.png
+adb logcat -d | grep -iE 'decoder=|eac3|e-ac-3|ffmpeg|PlaybackException' | tail -100 >proof/$1/decoder.txt
+adb logcat -b crash -d >proof/$1/crash.txt
+adb shell pidof "$app"
+! grep -F "$app" proof/$1/crash.txt
+grep -q 'state=PLAYING' proof/$1/surround-session.txt
 adb shell am force-stop "$app"

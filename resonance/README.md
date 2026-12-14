@@ -16,3 +16,6 @@ Apply motion.patch after live.patch. The package app.williamkery.resonance.motio
 Apply studio.patch after motion.patch. The new app ID is app.williamkery.resonance.studio. Playback controls remain editable while a direct DAC is connected. To hear processing, select Switch to processed playback. The direct visualization tap reads accepted integer samples only and is independent of the effects. The Sources page can raise a quality cap explicitly. Add-on authorization and hardware checks remain in force.
 
 Account integrations includes Last.fm setup for a personal API key and optional shared secret. Genre requests require opt-in there. These fields use the existing AuthStore and are outside settings backups. Clear them by signing out, opening setup, clearing the fields and saving.
+
+### Dolby Atmos preference
+atmos.patch follows studio.patch. Settings > Audio quality > Dolby Atmos now prefers a platform JOC decoder, accepts a platform E-AC-3 core decoder, then checks that the bundled FFmpeg renderer supports both MIME types. The software path plays the channel bed only. The source must supply the rendition and output hardware still determines rendering. Direct playback can be switched off explicitly from this row. Ordinary E-AC-3 is labelled Dolby Digital Plus. The generated emulator test is 5.1 E-AC-3 without JOC metadata.
