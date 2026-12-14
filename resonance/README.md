@@ -37,3 +37,6 @@ The player sheet requests the preferred supported display rate when performance 
 
 ## 0.8.1 Pulse
 Remove the signed-out Home banner. Account access remains available from the profile and the optional connection step. Welcome uses one keyboard inset adjustment, a stable heading, and scrollable overflow for short windows. Restore the previous soft input mode after setup. The Android smoke test captures the name field before focus, with a visible keyboard, after typing and after skipping sign-in.
+
+## 0.9.0 Prism
+New adaptive launcher artwork with separate foreground, dark gradient background and themed icon. The welcome and shared UI use a monochrome version of the same play aperture. The animated gradient reuses radial brushes when just the positions change and reads tint animation values during draw. Palette cycling and drift pause offscreen. Full resolution and original blur and falloff remain.

@@ -97,4 +97,7 @@ adb logcat -d -s System.out:I >proof/$1/core-renderer.txt
 grep -q "state=PLAYING" proof/$1/core-session.txt
 grep -F "ResonanceHRTF channels=6 rate=48000" proof/$1/core-renderer.txt
 adb shell dumpsys gfxinfo "$app" framestats >proof/$1/timing.txt
+adb shell am start -a android.settings.APPLICATION_DETAILS_SETTINGS -d package:"$app"
+sleep 4
+adb exec-out screencap -p >proof/$1/icon.png
 adb shell am force-stop "$app"

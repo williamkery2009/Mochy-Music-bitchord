@@ -1,0 +1,605 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index abf28c5..82dcd8e 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -86,13 +86,13 @@ android {
+     }
+ 
+     defaultConfig {
+-        applicationId = "app.williamkery.resonance.pulsefix"
++        applicationId = "app.williamkery.resonance.prism"
+         // 26 keeps reach wide; real-time blur (RenderEffect) kicks in on API 31+,
+         // Haze falls back to a translucent scrim below that.
+         minSdk = 26
+         targetSdk = 36
+         versionCode = rootProject.extra["bitchordVersionCode"] as Int
+-        versionName = "0.8.1-pulse"
++        versionName = "0.9.0-prism"
+ 
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+ 
+diff --git a/app/src/main/java/com/music/bitchord/ui/onboarding/OnboardingScreen.kt b/app/src/main/java/com/music/bitchord/ui/onboarding/OnboardingScreen.kt
+index 58f0d8f..05dd319 100644
+--- a/app/src/main/java/com/music/bitchord/ui/onboarding/OnboardingScreen.kt
++++ b/app/src/main/java/com/music/bitchord/ui/onboarding/OnboardingScreen.kt
+@@ -224,7 +224,7 @@ private fun ColumnScope.NamePage(
+     Image(
+         painter = androidx.compose.ui.res.painterResource(R.drawable.resonance_mark),
+         contentDescription = null,
+-        modifier = Modifier.size(width = 46.dp, height = 30.dp),
++        modifier = Modifier.size(34.dp),
+     )
+     Spacer(Modifier.height(18.dp))
+     Title(stringResource(R.string.onboarding_title))
+diff --git a/app/src/main/res/drawable/resonance_launcher.xml b/app/src/main/res/drawable/resonance_launcher.xml
+index 5fc3d7b..80155ed 100644
+--- a/app/src/main/res/drawable/resonance_launcher.xml
++++ b/app/src/main/res/drawable/resonance_launcher.xml
+@@ -1,5 +1,17 @@
+-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+-    <group android:translateX="30" android:translateY="36">
+-        <path android:strokeColor="#FFFFFF" android:strokeWidth="5" android:strokeLineCap="round" android:pathData="M4,15 L4,21 M12,9 L12,27 M20,3 L20,33 M28,10 L28,26 M36,5 L36,31 M44,13 L44,23"/>
+-    </group>
++<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
++    <path android:pathData="M48,57 L63,54 L76,74 Q78,78 74,78 L67,78 C62,78 59,76 57,73 Z">
++        <aapt:attr name="android:fillColor">
++            <gradient android:type="linear" android:startX="48" android:startY="58" android:endX="72" android:endY="78" android:startColor="#5C1AA0" android:centerColor="#C747FD" android:endColor="#FF80B7"/>
++        </aapt:attr>
++    </path>
++    <path android:pathData="M36,36 Q36.8,30 43,30 L59,30 C70,30 77,37 76,47 C75,57 67,63 57,63 L51,63 Q47,63 45,68 L42,74 Q40,78 35,78 L32,78 Q30,78 30.5,75 Z M49,41.5 L47.4,53.5 Q47,56 49.6,55 L62,48.7 Q64.3,47.5 62,46.1 L52,40 Q49.5,38.5 49,41.5 Z">
++        <aapt:attr name="android:fillColor">
++            <gradient android:type="linear" android:startX="33" android:startY="71" android:endX="67" android:endY="29" android:startColor="#8536FD" android:centerColor="#FF3D87" android:endColor="#FFB14F"/>
++        </aapt:attr>
++    </path>
++    <path android:pathData="M36,36 Q36.8,30 43,30 L59,30 C70,30 77,37 76,47 C75,57 67,63 57,63 L51,63 Q47,63 45,68 Q50,54 65,51 Q77,48 71,38 Q67,31 57,31 L44,31 Q38,31 36,36 Z">
++        <aapt:attr name="android:fillColor">
++            <gradient android:type="linear" android:startX="49" android:startY="64" android:endX="72" android:endY="36" android:startColor="#FF99D8" android:centerColor="#FF508E" android:endColor="#FFE395"/>
++        </aapt:attr>
++    </path>
+ </vector>
+diff --git a/app/src/main/res/drawable/resonance_mark.xml b/app/src/main/res/drawable/resonance_mark.xml
+index a639221..6344faa 100644
+--- a/app/src/main/res/drawable/resonance_mark.xml
++++ b/app/src/main/res/drawable/resonance_mark.xml
+@@ -1,5 +1,6 @@
+-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="36dp" android:viewportWidth="48" android:viewportHeight="36">
+-    <group android:translateX="0" android:translateY="0">
+-        <path android:strokeColor="#FFFFFF" android:strokeWidth="5" android:strokeLineCap="round" android:pathData="M4,15 L4,21 M12,9 L12,27 M20,3 L20,33 M28,10 L28,26 M36,5 L36,31 M44,13 L44,23"/>
+-    </group>
++<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="32dp" android:height="32dp" android:viewportWidth="108" android:viewportHeight="108">
++<group android:scaleX="2.15" android:scaleY="2.15" android:pivotX="54" android:pivotY="54">
++    <path android:pathData="M48,57 L63,54 L76,74 Q78,78 74,78 L67,78 C62,78 59,76 57,73 Z" android:fillColor="#FFFFFFFF"/>
++    <path android:pathData="M36,36 Q36.8,30 43,30 L59,30 C70,30 77,37 76,47 C75,57 67,63 57,63 L51,63 Q47,63 45,68 L42,74 Q40,78 35,78 L32,78 Q30,78 30.5,75 Z M49,41.5 L47.4,53.5 Q47,56 49.6,55 L62,48.7 Q64.3,47.5 62,46.1 L52,40 Q49.5,38.5 49,41.5 Z" android:fillColor="#FFFFFFFF"/>
++</group>
+ </vector>
+diff --git a/app/src/main/res/drawable/resonance_mono.xml b/app/src/main/res/drawable/resonance_mono.xml
+new file mode 100644
+index 0000000..87bd9bb
+--- /dev/null
++++ b/app/src/main/res/drawable/resonance_mono.xml
+@@ -0,0 +1,4 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
++    <path android:pathData="M48,57 L63,54 L76,74 Q78,78 74,78 L67,78 C62,78 59,76 57,73 Z" android:fillColor="#FFFFFFFF"/>
++    <path android:pathData="M36,36 Q36.8,30 43,30 L59,30 C70,30 77,37 76,47 C75,57 67,63 57,63 L51,63 Q47,63 45,68 L42,74 Q40,78 35,78 L32,78 Q30,78 30.5,75 Z M49,41.5 L47.4,53.5 Q47,56 49.6,55 L62,48.7 Q64.3,47.5 62,46.1 L52,40 Q49.5,38.5 49,41.5 Z" android:fillColor="#FFFFFFFF"/>
++</vector>
+diff --git a/app/src/main/res/drawable/resonance_sky.xml b/app/src/main/res/drawable/resonance_sky.xml
+new file mode 100644
+index 0000000..43c278e
+--- /dev/null
++++ b/app/src/main/res/drawable/resonance_sky.xml
+@@ -0,0 +1,7 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
++    <path android:pathData="M0,0H108V108H0Z">
++        <aapt:attr name="android:fillColor">
++            <gradient android:type="linear" android:startX="25" android:startY="20" android:endX="75" android:endY="90" android:startColor="#322052" android:centerColor="#15112B" android:endColor="#090919"/>
++        </aapt:attr>
++    </path>
++</vector>
+diff --git a/app/src/main/res/mipmap-anydpi/ic_launcher.xml b/app/src/main/res/mipmap-anydpi/ic_launcher.xml
+index 1a76999..d957361 100644
+--- a/app/src/main/res/mipmap-anydpi/ic_launcher.xml
++++ b/app/src/main/res/mipmap-anydpi/ic_launcher.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+-    <background android:drawable="@color/resonance_teal" />
++    <background android:drawable="@drawable/resonance_sky" />
+     <foreground android:drawable="@drawable/resonance_launcher" />
+-    <monochrome android:drawable="@drawable/resonance_launcher" />
++    <monochrome android:drawable="@drawable/resonance_mono" />
+ </adaptive-icon>
+\ No newline at end of file
+diff --git a/app/src/main/res/mipmap-anydpi/ic_launcher_round.xml b/app/src/main/res/mipmap-anydpi/ic_launcher_round.xml
+index 1a76999..d957361 100644
+--- a/app/src/main/res/mipmap-anydpi/ic_launcher_round.xml
++++ b/app/src/main/res/mipmap-anydpi/ic_launcher_round.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+-    <background android:drawable="@color/resonance_teal" />
++    <background android:drawable="@drawable/resonance_sky" />
+     <foreground android:drawable="@drawable/resonance_launcher" />
+-    <monochrome android:drawable="@drawable/resonance_launcher" />
++    <monochrome android:drawable="@drawable/resonance_mono" />
+ </adaptive-icon>
+\ No newline at end of file
+diff --git a/app/src/main/res/mipmap-anydpi/ic_monochrome.xml b/app/src/main/res/mipmap-anydpi/ic_monochrome.xml
+index 767faa5..e888a93 100644
+--- a/app/src/main/res/mipmap-anydpi/ic_monochrome.xml
++++ b/app/src/main/res/mipmap-anydpi/ic_monochrome.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+     <background android:drawable="@drawable/ic_monochrome_background" />
+-    <foreground android:drawable="@mipmap/ic_monochrome_foreground" />
+-    <monochrome android:drawable="@drawable/ic_launcher_foreground" />
++    <foreground android:drawable="@drawable/resonance_mono" />
++    <monochrome android:drawable="@drawable/resonance_mono" />
+ </adaptive-icon>
+diff --git a/app/src/main/res/values-b+zh+Hant/strings.xml b/app/src/main/res/values-b+zh+Hant/strings.xml
+index 667529b..dbdbbbd 100644
+--- a/app/src/main/res/values-b+zh+Hant/strings.xml
++++ b/app/src/main/res/values-b+zh+Hant/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Pulse 0.8.1</string>
++    <string name="app_name">Resonance Prism</string>
+     <string name="playback_channel_name">正在播放</string>
+     <string name="download_channel_name">下載</string>
+     <string name="download_channel_description">正在儲存到你的音樂資料夾的歌曲</string>
+diff --git a/app/src/main/res/values-de/strings.xml b/app/src/main/res/values-de/strings.xml
+index d525a95..6a22c1e 100644
+--- a/app/src/main/res/values-de/strings.xml
++++ b/app/src/main/res/values-de/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Pulse 0.8.1</string>
++    <string name="app_name">Resonance Prism</string>
+     <string name="playback_channel_name">Wird wiedergegeben</string>
+     <string name="download_channel_name">Downloads</string>
+     <string name="download_channel_description">Songs, die in deinem Musikordner gespeichert werden</string>
+diff --git a/app/src/main/res/values-es/strings.xml b/app/src/main/res/values-es/strings.xml
+index 581631f..c8ef2f2 100644
+--- a/app/src/main/res/values-es/strings.xml
++++ b/app/src/main/res/values-es/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Pulse 0.8.1</string>
++    <string name="app_name">Resonance Prism</string>
+     <string name="playback_channel_name">Reproduciendo</string>
+     <string name="download_channel_name">Descargas</string>
+     <string name="download_channel_description">Canciones guardadas en tu carpeta Música</string>
+diff --git a/app/src/main/res/values-fr/strings.xml b/app/src/main/res/values-fr/strings.xml
+index 201670c..2ad4761 100644
+--- a/app/src/main/res/values-fr/strings.xml
++++ b/app/src/main/res/values-fr/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Pulse 0.8.1</string>
++    <string name="app_name">Resonance Prism</string>
+     <string name="playback_channel_name">Lecture en cours</string>
+     <string name="download_channel_name">Téléchargements</string>
+     <string name="download_channel_description">Chansons enregistrées dans votre dossier Musique</string>
+diff --git a/app/src/main/res/values-he/strings.xml b/app/src/main/res/values-he/strings.xml
+index 8597071..136ee0d 100644
+--- a/app/src/main/res/values-he/strings.xml
++++ b/app/src/main/res/values-he/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version='1.0' encoding='utf-8'?>
+ <resources>
+-    <string name="app_name">Resonance Pulse 0.8.1</string>
++    <string name="app_name">Resonance Prism</string>
+     <string name="playback_channel_name">מתנגן כעת</string>
+     <string name="download_channel_name">הורדות</string>
+     <string name="download_channel_description">שירים שנשמרים בתיקיית המוזיקה שלך</string>
+diff --git a/app/src/main/res/values-hi/strings.xml b/app/src/main/res/values-hi/strings.xml
+index 594f0e3..8545879 100644
+--- a/app/src/main/res/values-hi/strings.xml
++++ b/app/src/main/res/values-hi/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Pulse 0.8.1</string>
++    <string name="app_name">Resonance Prism</string>
+     <string name="playback_channel_name">अभी चल रहा है</string>
+     <string name="download_channel_name">डाउनलोड</string>
+     <string name="download_channel_description">आपके संगीत फ़ोल्डर में सेव हो रहे गाने</string>
+diff --git a/app/src/main/res/values-id/strings.xml b/app/src/main/res/values-id/strings.xml
+index cfe497b..c0fdd66 100644
+--- a/app/src/main/res/values-id/strings.xml
++++ b/app/src/main/res/values-id/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Pulse 0.8.1</string>
++    <string name="app_name">Resonance Prism</string>
+     <string name="playback_channel_name">Sedang diputar</string>
+     <string name="download_channel_name">Unduhan</string>
+     <string name="download_channel_description">Lagu yang sedang disimpan ke folder Musik Anda</string>
+diff --git a/app/src/main/res/values-it/strings.xml b/app/src/main/res/values-it/strings.xml
+index 3d96593..78a704b 100644
+--- a/app/src/main/res/values-it/strings.xml
++++ b/app/src/main/res/values-it/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Pulse 0.8.1</string>
++    <string name="app_name">Resonance Prism</string>
+     <string name="playback_channel_name">In riproduzione</string>
+     <string name="download_channel_name">Download</string>
+     <string name="download_channel_description">Brani salvati nella tua cartella Musica</string>
+diff --git a/app/src/main/res/values-ja/strings.xml b/app/src/main/res/values-ja/strings.xml
+index 0c06e20..813eb1a 100644
+--- a/app/src/main/res/values-ja/strings.xml
++++ b/app/src/main/res/values-ja/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Pulse 0.8.1</string>
++    <string name="app_name">Resonance Prism</string>
+     <string name="playback_channel_name">再生中</string>
+     <string name="download_channel_name">ダウンロード</string>
+     <string name="download_channel_description">ミュージックフォルダに保存中の曲</string>
+diff --git a/app/src/main/res/values-ko/strings.xml b/app/src/main/res/values-ko/strings.xml
+index fd9cd15..a1feaec 100644
+--- a/app/src/main/res/values-ko/strings.xml
++++ b/app/src/main/res/values-ko/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Pulse 0.8.1</string>
++    <string name="app_name">Resonance Prism</string>
+     <string name="playback_channel_name">지금 재생 중</string>
+     <string name="download_channel_name">다운로드</string>
+     <string name="download_channel_description">음악 폴더에 저장하는 중인 곡</string>
+diff --git a/app/src/main/res/values-pl/strings.xml b/app/src/main/res/values-pl/strings.xml
+index 5c9a592..c3cca76 100644
+--- a/app/src/main/res/values-pl/strings.xml
++++ b/app/src/main/res/values-pl/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version='1.0' encoding='utf-8'?>
+ <resources>
+-    <string name="app_name">Resonance Pulse 0.8.1</string>
++    <string name="app_name">Resonance Prism</string>
+     <string name="playback_channel_name">Teraz gra</string>
+     <string name="download_channel_name">Pobrane</string>
+     <string name="download_channel_description">Utwory są zapisywane do folderu Muzyka</string>
+diff --git a/app/src/main/res/values-pt/strings.xml b/app/src/main/res/values-pt/strings.xml
+index 3bd82ab..4d29a8e 100644
+--- a/app/src/main/res/values-pt/strings.xml
++++ b/app/src/main/res/values-pt/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version='1.0' encoding='utf-8'?>
+ <resources>
+-    <string name="app_name">Resonance Pulse 0.8.1</string>
++    <string name="app_name">Resonance Prism</string>
+     <string name="playback_channel_name">Tocando agora</string>
+     <string name="download_channel_name">Downloads</string>
+     <string name="download_channel_description">Músicas sendo salvas na sua pasta de Música</string>
+diff --git a/app/src/main/res/values-ru/strings.xml b/app/src/main/res/values-ru/strings.xml
+index b7e4924..818cfb2 100644
+--- a/app/src/main/res/values-ru/strings.xml
++++ b/app/src/main/res/values-ru/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Pulse 0.8.1</string>
++    <string name="app_name">Resonance Prism</string>
+     <string name="playback_channel_name">Сейчас играет</string>
+     <string name="download_channel_name">Загрузки</string>
+     <string name="download_channel_description">Песни сохраняются в папку «Музыка»</string>
+diff --git a/app/src/main/res/values-th/strings.xml b/app/src/main/res/values-th/strings.xml
+index f02e3f9..2b014e1 100644
+--- a/app/src/main/res/values-th/strings.xml
++++ b/app/src/main/res/values-th/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Pulse 0.8.1</string>
++    <string name="app_name">Resonance Prism</string>
+     <string name="playback_channel_name">กำลังเล่น</string>
+     <string name="download_channel_name">การดาวน์โหลด</string>
+     <string name="download_channel_description">เพลงที่กำลังบันทึกลงในโฟลเดอร์เพลงของคุณ</string>
+diff --git a/app/src/main/res/values-tr/strings.xml b/app/src/main/res/values-tr/strings.xml
+index 841f3c9..8942696 100644
+--- a/app/src/main/res/values-tr/strings.xml
++++ b/app/src/main/res/values-tr/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Pulse 0.8.1</string>
++    <string name="app_name">Resonance Prism</string>
+     <string name="playback_channel_name">Şu an çalıyor</string>
+     <string name="download_channel_name">İndirmeler</string>
+     <string name="download_channel_description">Müzik klasörüne kaydedilen şarkılar</string>
+diff --git a/app/src/main/res/values-vi/strings.xml b/app/src/main/res/values-vi/strings.xml
+index b3f2ba7..4aae141 100644
+--- a/app/src/main/res/values-vi/strings.xml
++++ b/app/src/main/res/values-vi/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name">Resonance Pulse 0.8.1</string>
++    <string name="app_name">Resonance Prism</string>
+     <string name="playback_channel_name">Đang phát</string>
+     <string name="download_channel_name">Tải xuống</string>
+     <string name="download_channel_description">Các bài hát đang được lưu vào thư mục Nhạc của bạn</string>
+diff --git a/app/src/main/res/values-zh-rHK/strings.xml b/app/src/main/res/values-zh-rHK/strings.xml
+index 188e918..cd0c4f8 100644
+--- a/app/src/main/res/values-zh-rHK/strings.xml
++++ b/app/src/main/res/values-zh-rHK/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Pulse 0.8.1</string>
++    <string name="app_name">Resonance Prism</string>
+     <string name="playback_channel_name">正在播放</string>
+     <string name="download_channel_name">下載</string>
+     <string name="download_channel_description">正在儲存到你的音樂資料夾的歌曲</string>
+diff --git a/app/src/main/res/values-zh-rTW/strings.xml b/app/src/main/res/values-zh-rTW/strings.xml
+index be11ee3..3abd8e7 100644
+--- a/app/src/main/res/values-zh-rTW/strings.xml
++++ b/app/src/main/res/values-zh-rTW/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Pulse 0.8.1</string>
++    <string name="app_name">Resonance Prism</string>
+     <string name="playback_channel_name">正在播放</string>
+     <string name="download_channel_name">下載</string>
+     <string name="download_channel_description">正在儲存到你的音樂資料夾的歌曲</string>
+diff --git a/app/src/main/res/values-zh/strings.xml b/app/src/main/res/values-zh/strings.xml
+index 0a91463..0dc1a87 100644
+--- a/app/src/main/res/values-zh/strings.xml
++++ b/app/src/main/res/values-zh/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Pulse 0.8.1</string>
++    <string name="app_name">Resonance Prism</string>
+     <string name="playback_channel_name">正在播放</string>
+     <string name="download_channel_name">下载</string>
+     <string name="download_channel_description">正在保存到你的音乐文件夹的歌曲</string>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index fdb260d..6507a1b 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Pulse 0.8.1</string>
++    <string name="app_name">Resonance Prism</string>
+     <string name="playback_channel_name">Now playing</string>
+     <string name="download_channel_name">Downloads</string>
+     <string name="download_channel_description">Songs being saved to your Music folder</string>
+diff --git a/sharedUi/src/commonMain/composeResources/drawable/ic_logo.xml b/sharedUi/src/commonMain/composeResources/drawable/ic_logo.xml
+index ca830b3..6344faa 100644
+--- a/sharedUi/src/commonMain/composeResources/drawable/ic_logo.xml
++++ b/sharedUi/src/commonMain/composeResources/drawable/ic_logo.xml
+@@ -1,9 +1,6 @@
+-<vector xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:width="28dp"
+-    android:height="18dp"
+-    android:viewportWidth="730"
+-    android:viewportHeight="484">
+-  <path
+-      android:fillColor="#FFFFFFFF"
+-      android:pathData="M6.73729,316.937C20.201,294.159 49.6986,286.649 72.4033,300.174H72.4277C237.603,398.282 510.121,407.302 667.823,359.439C693.147,351.759 719.927,366.055 727.602,391.378C735.276,416.715 720.992,443.477 695.649,451.176C514.618,506.132 213.674,495.514 23.5058,382.622C0.678772,369.103 -6.78757,339.685 6.73729,316.937ZM77.8135,154.865C89.38,136.046 113.982,130.11 132.77,141.676C270.528,226.369 480.519,250.891 643.46,201.43C664.592,195.047 686.911,206.957 693.324,228.052C699.689,249.184 687.774,271.46 666.679,277.886C480.555,334.36 249.169,307.004 90.9707,209.79C72.1827,198.224 66.247,173.628 77.8135,154.865ZM140.542,15.3012C149.722,0.246392 169.428,-4.52761 184.482,4.71335C304.811,78.2128 456.29,94.8593 634.684,54.101C651.874,50.1843 669.01,60.9551 672.927,78.1518C676.862,95.3486 666.134,112.484 648.9,116.401C453.677,161.021 286.219,141.799 151.129,59.2417C136.074,50.0006 131.301,30.3561 140.542,15.3012Z"/>
++<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="32dp" android:height="32dp" android:viewportWidth="108" android:viewportHeight="108">
++<group android:scaleX="2.15" android:scaleY="2.15" android:pivotX="54" android:pivotY="54">
++    <path android:pathData="M48,57 L63,54 L76,74 Q78,78 74,78 L67,78 C62,78 59,76 57,73 Z" android:fillColor="#FFFFFFFF"/>
++    <path android:pathData="M36,36 Q36.8,30 43,30 L59,30 C70,30 77,37 76,47 C75,57 67,63 57,63 L51,63 Q47,63 45,68 L42,74 Q40,78 35,78 L32,78 Q30,78 30.5,75 Z M49,41.5 L47.4,53.5 Q47,56 49.6,55 L62,48.7 Q64.3,47.5 62,46.1 L52,40 Q49.5,38.5 49,41.5 Z" android:fillColor="#FFFFFFFF"/>
++</group>
+ </vector>
+diff --git a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/MeshGradient.kt b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/MeshGradient.kt
+index 1ea7107..9f55e94 100644
+--- a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/MeshGradient.kt
++++ b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/MeshGradient.kt
+@@ -9,7 +9,8 @@ import androidx.compose.animation.core.LinearEasing
+ import androidx.compose.animation.core.snap
+ import androidx.compose.animation.core.tween
+ import androidx.compose.foundation.Canvas
+-import androidx.compose.foundation.background
++import androidx.compose.ui.graphics.drawscope.translate
++import com.music.bitchord.ui.rememberIsForeground
+ import androidx.compose.foundation.layout.fillMaxSize
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.Immutable
+@@ -146,7 +147,12 @@ internal fun MeshGradientBackground(
+             LegacyAmbientColors(slots, slots.first().dimmed())
+         }
+     }
+-    val tuned = held?.slots ?: palette.tunedSlots()
++    val tuned = remember(held, palette) { held?.slots ?: palette.tunedSlots() }
++    val foreground = rememberIsForeground()
++    val fills = remember { Array(4) { MovingFill() } }
++    val shade = remember {
++        Brush.verticalGradient(listOf(Color.Black.copy(alpha = .10f), Color.Black.copy(alpha = .38f)))
++    }
+ 
+     // Each colour slot crossfades independently when the track (palette) changes,
+     // unless "reduce animation" is on, in which case colours snap straight to target.
+@@ -164,10 +170,10 @@ internal fun MeshGradientBackground(
+     // Read in the draw lambda, not here: an Animatable read during draw
+     // invalidates only the drawing, leaving composition out of the loop.
+     val phase = remember { Animatable(0f) }
+-    LaunchedEffect(trackKey, reduceAnimation, continuous, animated, paused, mix, settled) {
++    LaunchedEffect(trackKey, reduceAnimation, continuous, animated, paused, mix, settled, foreground) {
+         when {
+             !animated || reduceAnimation -> phase.snapTo(0f)
+-            paused || mix != null || settled -> Unit
++            paused || !foreground || mix != null || settled -> Unit
+             // A full turn at a time, restarted rather than looped with an
+             // infinite spec: the blobs' speeds are irrational multiples of each
+             // other, so the pattern never repeats, and a linear phase keeps the
+@@ -207,28 +213,29 @@ internal fun MeshGradientBackground(
+                 scaleX = 1.3f
+                 scaleY = 1.3f
+             }
+-            .then(if (held == null || mix == null) Modifier.background(
+-                if (directStill) tuned.first().dimmed() else baseColor.value,
+-            ) else Modifier.drawBehind {
+-                drawRect(ambientColor(held.base, target?.base, mix.ease()))
+-            })
++            .drawBehind {
++                val base = if (held == null || mix == null) {
++                    if (directStill) tuned.first().dimmed() else baseColor.value
++                } else ambientColor(held.base, target?.base, mix.ease())
++                drawRect(base)
++            }
+             .blur(blurRadius),
+     ) {
+-        val anchors = listOf(
+-            Offset(0.20f, 0.25f),
+-            Offset(0.80f, 0.20f),
+-            Offset(0.75f, 0.80f),
+-            Offset(0.25f, 0.75f),
+-        )
+-        val speeds = listOf(1f, -0.7f, 0.85f, -1.15f)
+         val drift = phase.value
+ 
+         val e = mix?.ease() ?: 0f
+-        val slots = held?.slots ?: if (directStill) tuned else animatedColors.map { it.value }
++        val slots = held?.slots ?: if (directStill) tuned else null
+         if (held == null && trackKey != null) {
+-            lastDrawn.colors = LegacyAmbientColors(slots, if (directStill) tuned.first().dimmed() else baseColor.value)
++            val base = if (directStill) tuned.first().dimmed() else baseColor.value
++            val old = lastDrawn.colors
++            if (old == null || old.base != base || (0..3).any { i ->
++                    old.slots[i] != (slots?.get(i) ?: animatedColors[i].value)
++                }) {
++                lastDrawn.colors = LegacyAmbientColors(slots ?: animatedColors.map { it.value }, base)
++            }
+         }
+-        slots.forEachIndexed { index, slot ->
++        for (index in 0..3) {
++            val slot = slots?.get(index) ?: animatedColors[index].value
+             val color = ambientColor(slot, target?.slots?.get(index), e)
+             val anchor = anchors[index]
+             val center = Offset(
+@@ -236,32 +243,41 @@ internal fun MeshGradientBackground(
+                 y = (anchor.y + 0.16f * sin(drift * speeds[index] * 0.9f + index * 2.3f)) * size.height,
+             )
+             val radius = size.maxDimension * 0.62f
+-            drawCircle(
+-                // Along smootherstep rather than a straight falloff: a straight one
+-                // stops dead at the rim, and that corner showed as a ring where each
+-                // blob ended, even through the blur.
+-                brush = Brush.radialGradient(
+-                    colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
+-                        val t = i / FADE_CURVE_STOPS.toFloat()
+-                        t to color.copy(alpha = BLOB_ALPHA * (1f - smootherStep(t)))
+-                    },
+-                    center = center,
+-                    radius = radius,
+-                ),
++            val paint = fills[index].brush(color, radius)
++            translate(center.x, center.y) {
++                drawCircle(brush = paint, radius = radius, center = Offset.Zero)
++            }
++        }
++        drawRect(brush = shade)
++    }
++}
++
++private val anchors = arrayOf(Offset(.20f,.25f), Offset(.80f,.20f), Offset(.75f,.80f), Offset(.25f,.75f))
++private val speeds = floatArrayOf(1f, -.7f, .85f, -1.15f)
++private const val BLOB_ALPHA = 0.85f
++private val falloff = FloatArray(FADE_CURVE_STOPS + 1) { i ->
++    BLOB_ALPHA * (1f - smootherStep(i / FADE_CURVE_STOPS.toFloat()))
++}
++
++// Translate the canvas so a drifting blob can retain its shader until its tint or radius changes.
++private class MovingFill {
++    private var tint = Color.Unspecified
++    private var extent = -1f
++    private lateinit var cached: Brush
++
++    fun brush(color: Color, radius: Float): Brush {
++        if (color != tint || radius != extent) {
++            tint = color
++            extent = radius
++            cached = Brush.radialGradient(
++                colorStops = Array(falloff.size) { i ->
++                    i / FADE_CURVE_STOPS.toFloat() to color.copy(alpha = falloff[i])
++                },
++                center = Offset.Zero,
+                 radius = radius,
+-                center = center,
+             )
+         }
+-
+-        // Gentle scrim so white text stays legible over bright art.
+-        drawRect(
+-            brush = Brush.verticalGradient(
+-                colors = listOf(
+-                    Color.Black.copy(alpha = 0.10f),
+-                    Color.Black.copy(alpha = 0.38f),
+-                ),
+-            ),
+-        )
++        return cached
+     }
+ }
+ 
+@@ -277,8 +293,6 @@ private fun ambientColor(from: Color, to: Color?, e: Float): Color = when {
+     else -> lerp(from, to, e) // Compose interpolates in Oklab.
+ }
+ 
+-/** A blob's opacity at its centre. */
+-private const val BLOB_ALPHA = 0.85f
+ 
+ /**
+  * How long each palette in a [cyclingMeshPalette] is held, which is also how
+@@ -321,8 +335,9 @@ fun cyclingMeshPalette(
+ ): MeshPalette {
+     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+     var step by remember { mutableIntStateOf(0) }
+-    LaunchedEffect(reduceAnimation, stepMillis, running) {
+-        if (reduceAnimation || !running) return@LaunchedEffect
++    val foreground = rememberIsForeground()
++    LaunchedEffect(reduceAnimation, stepMillis, running, foreground) {
++        if (reduceAnimation || !running || !foreground) return@LaunchedEffect
+         while (isActive) {
+             delay(stepMillis.toLong())
+             step++
+diff --git a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/HomeScreen.kt b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/HomeScreen.kt
+index 706e3fc..c0379e1 100644
+--- a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/HomeScreen.kt
++++ b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/HomeScreen.kt
+@@ -487,8 +487,8 @@ private fun HomeTitle(
+ /** The wordmark's height against the heading's font size. */
+ private const val LOGO_TO_FONT = 0.9f
+ 
+-/** ic_logo's viewport, 730 x 484. */
+-private const val LOGO_ASPECT = 730f / 484f
++/** ic_logo's viewport, square. */
++private const val LOGO_ASPECT = 1f
+ 
+ /**
+  * Shared by the home feed, Explore and Library so headings line up across tabs.
+diff --git a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/MixesScreen.kt b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/MixesScreen.kt
+index ef07ed2..f3a5765 100644
+--- a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/MixesScreen.kt
++++ b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/MixesScreen.kt
+@@ -493,8 +493,8 @@ private const val TILE_VEIL_ALPHA = 0.18f
+ /** The mark's width against the tile's. */
+ private const val TILE_LOGO_FRACTION = 0.42f
+ 
+-/** ic_logo's viewport, 730 x 484 — see HomeTitle. */
+-private const val LOGO_ASPECT = 730f / 484f
++/** ic_logo's viewport, square — see HomeTitle. */
++private const val LOGO_ASPECT = 1f
+ 
+ /** One fixed width on every screen; about one and a half Home cards. */
+ private val FEATURE_CARD_WIDTH = 240.dp
+diff --git a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/TopPicksShelf.kt b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/TopPicksShelf.kt
+index f802ca9..8cd874e 100644
+--- a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/TopPicksShelf.kt
++++ b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/TopPicksShelf.kt
+@@ -364,7 +364,7 @@ private fun TopPickCard(
+                     .align(Alignment.TopEnd)
+                     .padding(top = 12.dp, end = 12.dp)
+                     .height(15.dp)
+-                    .aspectRatio(730f / 484f),
++                    .aspectRatio(1f),
+             )
+         }
+         CardCaption(text, eyebrowColor, Modifier.align(Alignment.BottomStart))
+@@ -1627,7 +1627,7 @@ private fun MoodTile(mood: TopPickMood, onClick: (TopPickMood, String) -> Unit,
+                     .align(Alignment.TopEnd)
+                     .padding(top = 8.dp, end = 8.dp)
+                     .height(11.dp)
+-                    .aspectRatio(730f / 484f),
++                    .aspectRatio(1f),
+             )
+         }
+         Spacer(Modifier.height(10.dp))
