@@ -1,7 +1,7 @@
 name: Resonance
 on:
   push:
-    branches: [resonance-studio]
+    branches: [resonance-space]
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,6 +24,7 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y --no-install-recommends nasm
           fi
+          g++ -std=c++17 -O3 resonance/spatial/test.cpp -o /tmp/check && /tmp/check
           bash resonance/build.sh
       - name: Check APK
         run: |
@@ -31,7 +32,7 @@ jobs:
           for f in build/out/*.apk; do
             "$tools/apksigner" verify "$f"
             "$tools/aapt" dump badging "$f" > /tmp/info
-            grep -F "package: name='app.williamkery.resonance.studio'" /tmp/info
+            grep -F "package: name='app.williamkery.resonance.space'" /tmp/info
             grep 'native-code:' /tmp/info
             unzip -Z1 "$f" | grep libresonance.so
             sha256sum "$f"
@@ -73,7 +74,7 @@ jobs:
           arch: x86_64
           emulator-options: -no-window -gpu software -noaudio -no-boot-anim -feature -Vulkan -no-snapshot
           disable-animations: false
-          script: bash resonance/smoke.sh studio Resonance-universal.apk
+          script: bash resonance/smoke.sh space Resonance-universal.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -1,0 +1,505 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index ef52513..3d0917e 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -86,13 +86,13 @@ android {
+     }
+ 
+     defaultConfig {
+-        applicationId = "app.williamkery.resonance.studio"
++        applicationId = "app.williamkery.resonance.space"
+         // 26 keeps reach wide; real-time blur (RenderEffect) kicks in on API 31+,
+         // Haze falls back to a translucent scrim below that.
+         minSdk = 26
+         targetSdk = 36
+         versionCode = rootProject.extra["bitchordVersionCode"] as Int
+-        versionName = "0.5.0-studio"
++        versionName = "0.6.0-space"
+ 
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+ 
+diff --git a/app/proguard-rules.pro b/app/proguard-rules.pro
+index c78ed26..15242cd 100644
+--- a/app/proguard-rules.pro
++++ b/app/proguard-rules.pro
+@@ -96,3 +96,5 @@
+ -dontwarn io.github.muntashirakon.adb.**
+ 
+ -keep class com.music.bitchord.ui.player.ResonanceRaster { *; }
++
++-keep class com.music.bitchord.playback.audio.Headphones { *; }
+diff --git a/app/src/main/cpp/CMakeLists.txt b/app/src/main/cpp/CMakeLists.txt
+index ff3fd62..c912268 100644
+--- a/app/src/main/cpp/CMakeLists.txt
++++ b/app/src/main/cpp/CMakeLists.txt
+@@ -151,6 +151,6 @@ if(BCHORD_BUILD_NATIVE_TESTS)
+     add_test(NAME usb_stream_test COMMAND usb_stream_test)
+ endif()
+ 
+-add_library(resonance SHARED resonance.cpp)
++add_library(resonance SHARED resonance.cpp headphones.cpp)
+ target_compile_options(resonance PRIVATE -O3 -fvisibility=hidden)
+ target_link_options(resonance PRIVATE "-Wl,-z,max-page-size=16384")
+diff --git a/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt b/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt
+index 8dd5217..d6b7e7c 100644
+--- a/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt
++++ b/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt
+@@ -417,6 +417,18 @@ object AppSettings {
+         AudioTap.waveform.value = value
+         prefs.edit().putBoolean("visual.waveform", value).apply()
+     }
++    val headphoneSurround = MutableStateFlow(true)
++    fun setHeadphoneSurround(value: Boolean) {
++        headphoneSurround.value = value
++        prefs.edit().putBoolean("headphoneSurround", value).apply()
++    }
++
++    val stereoRoom = MutableStateFlow(false)
++    fun setStereoRoom(value: Boolean) {
++        stereoRoom.value = value
++        prefs.edit().putBoolean("stereoRoom", value).apply()
++    }
++
+     val frameMeter = MutableStateFlow(false)
+     fun setFrameMeter(value: Boolean) {
+         frameMeter.value = value
+@@ -1170,6 +1182,8 @@ object AppSettings {
+         AudioTap.enabled.value = prefs.getBoolean("visual.enabled", true)
+         AudioTap.preferMusic.value = prefs.getBoolean("visual.preferMusic", false)
+         AudioTap.waveform.value = prefs.getBoolean("visual.waveform", false)
++        headphoneSurround.value = prefs.getBoolean("headphoneSurround", true)
++        stereoRoom.value = prefs.getBoolean("stereoRoom", false)
+         frameMeter.value = prefs.getBoolean("frameMeter", false)
+         setMochySpeed(prefs.getInt("mochySpeed", 15), save = false)
+         setMochyDepth(prefs.getInt("mochyDepth", 85), save = false)
+diff --git a/app/src/main/java/com/music/bitchord/playback/PlaybackService.kt b/app/src/main/java/com/music/bitchord/playback/PlaybackService.kt
+index 237c3cc..2416a65 100644
+--- a/app/src/main/java/com/music/bitchord/playback/PlaybackService.kt
++++ b/app/src/main/java/com/music/bitchord/playback/PlaybackService.kt
+@@ -8115,6 +8115,12 @@ class PlaybackService : MediaLibraryService() {
+                 if (mode == BitPerfectMode.USB_DIRECT) UsbDirectDevices.requestPermission(this@PlaybackService)
+             }
+         }
++        scope.launch {
++            AppSettings.headphoneSurround.drop(1).collect { requestOutputReconfiguration(rebuild = true) }
++        }
++        scope.launch {
++            AppSettings.stereoRoom.drop(1).collect { requestOutputReconfiguration(rebuild = true) }
++        }
+         scope.launch {
+             AppSettings.bitPerfectMode.drop(1).collect { requestOutputReconfiguration(rebuild = true) }
+         }
+diff --git a/app/src/main/java/com/music/bitchord/playback/audio/PrecisionAudioSink.kt b/app/src/main/java/com/music/bitchord/playback/audio/PrecisionAudioSink.kt
+index 8f4a574..2e32223 100644
+--- a/app/src/main/java/com/music/bitchord/playback/audio/PrecisionAudioSink.kt
++++ b/app/src/main/java/com/music/bitchord/playback/audio/PrecisionAudioSink.kt
+@@ -98,6 +98,7 @@ class PrecisionAudioSink(
+ 
+     /** Sample rate of the configured format, for timestamping split sub-blocks. */
+     private var configuredSampleRate: Int = 0
++    private var headphones: Headphones? = null
+ 
+     private var audioBlock: AudioBlock = AudioBlock(
+         channelCount = AudioBlock.DEFAULT_CHANNELS,
+@@ -168,12 +169,18 @@ class PrecisionAudioSink(
+     override fun configure(audioSinkConfig: AudioSink.AudioSinkConfig) {
+         val format = audioSinkConfig.format
+         activeFormat = format
++        headphones = null
+ 
+         if (shouldActivatePrecision(format)) {
+             val encoding = mapToPcmEncoding(format.pcmEncoding)
+             if (encoding != null) {
+                 val sampleRate = format.sampleRate
+-                val channelCount = format.channelCount
++                val mapping = audioSinkConfig.outputChannelMapping
++                val spatialize = Headphones.supports(format.channelCount, sampleRate) &&
++                    (mapping == null || (mapping.size == format.channelCount && mapping.indices.all { mapping[it] == it }))
++                if (spatialize) headphones = Headphones(format.channelCount, sampleRate, DEFAULT_CAPACITY_FRAMES)
++                val rendered = if (spatialize) format.buildUpon().setChannelCount(2).build() else format
++                val channelCount = rendered.channelCount
+ 
+                 // 1. Configure the Float32 DSP chain
+                 dspChain.configure(sampleRate, channelCount)
+@@ -183,26 +190,26 @@ class PrecisionAudioSink(
+                 configuredSampleRate = sampleRate
+ 
+                 // 3. Determine target output encoding
+-                val floatFormat = format.buildUpon()
++                val floatFormat = rendered.buildUpon()
+                     .setPcmEncoding(C.ENCODING_PCM_FLOAT)
+                     .build()
+-                val pcm16Format = format.buildUpon()
++                val pcm16Format = rendered.buildUpon()
+                     .setPcmEncoding(C.ENCODING_PCM_16BIT)
+                     .build()
+ 
+                 val targetEncoding = resolveTargetEncoding(
+-                    preferred = preferredOutputEncodingProvider?.invoke(format),
++                    preferred = preferredOutputEncodingProvider?.invoke(rendered),
+                     floatFormat = floatFormat,
+                 )
+ 
+                 // 4. Configure delegate DefaultAudioSink
+-                val delegateFormat = format.buildUpon()
++                val delegateFormat = rendered.buildUpon()
+                     .setPcmEncoding(targetEncoding.toMedia3PcmEncoding())
+                     .build()
+ 
+                 val delegateConfig = AudioSink.AudioSinkConfig.Builder(delegateFormat)
+                     .setPreferredBufferSizeOverride(audioSinkConfig.preferredBufferSizeOverride)
+-                    .setOutputChannelMapping(audioSinkConfig.outputChannelMapping)
++                    .setOutputChannelMapping(if (spatialize) null else mapping)
+                     .setTimeline(audioSinkConfig.timeline)
+                     .setMediaPeriodId(audioSinkConfig.mediaPeriodId)
+                     .build()
+@@ -230,7 +237,7 @@ class PrecisionAudioSink(
+                         try {
+                             val fallbackPcm16Config = AudioSink.AudioSinkConfig.Builder(pcm16Format)
+                                 .setPreferredBufferSizeOverride(audioSinkConfig.preferredBufferSizeOverride)
+-                                .setOutputChannelMapping(audioSinkConfig.outputChannelMapping)
++                                .setOutputChannelMapping(if (spatialize) null else mapping)
+                                 .setTimeline(audioSinkConfig.timeline)
+                                 .setMediaPeriodId(audioSinkConfig.mediaPeriodId)
+                                 .build()
+@@ -254,6 +261,7 @@ class PrecisionAudioSink(
+                             // Delegate configuration failed completely; fall back safely
+                         }
+                     }
++                    headphones = null
+                     isPrecisionActive = false
+                     inputPcmEncoding = null
+                     targetOutputEncoding = null
+@@ -265,6 +273,7 @@ class PrecisionAudioSink(
+         // or offload bitstream reaches here, in which case nothing of ours is
+         // altering samples — but nothing of ours can vouch for them either, and
+         // no DSP stage can run on a stream that was never decoded to PCM.
++        headphones = null
+         isPrecisionActive = false
+         inputPcmEncoding = null
+         targetOutputEncoding = null
+@@ -313,7 +322,8 @@ class PrecisionAudioSink(
+             encodedAccessUnitCount,
+         )
+ 
+-        val channelCount = audioBlock.channelCount
++        val sourceBlock = headphones?.input ?: audioBlock
++        val channelCount = sourceBlock.channelCount
+         val bytesPerFrame = inEncoding.bytesPerFrame(channelCount)
+         if (bytesPerFrame <= 0) return true
+         streaming = true
+@@ -378,10 +388,11 @@ class PrecisionAudioSink(
+             val decodedFrames = PcmBoundary.decode(
+                 inputBuffer = inputBuffer,
+                 encoding = inEncoding,
+-                destinationBlock = audioBlock,
++                destinationBlock = sourceBlock,
+                 maxFrames = framesToRead,
+             )
+             if (decodedFrames <= 0) break
++            headphones?.process(audioBlock)
+ 
+             if (BuildConfig.DEBUG) {
+                 processCounter++
+@@ -666,6 +677,7 @@ class PrecisionAudioSink(
+     }
+ 
+     override fun flush() {
++        headphones?.flush()
+         processedEndUs = C.TIME_UNSET
+         dspChain.transition.leadUs = 0L
+         loopInterrupted()
+@@ -699,6 +711,7 @@ class PrecisionAudioSink(
+         if (isPrecisionActive) {
+             dspChain.reset()
+         }
++        headphones = null
+         isPrecisionActive = false
+         inputPcmEncoding = null
+         targetOutputEncoding = null
+@@ -775,10 +788,12 @@ class PrecisionAudioSink(
+      */
+     override fun getFormatSupport(format: Format): Int {
+         if (shouldActivatePrecision(format)) {
+-            val pcm16Format = format.buildUpon()
++            val rendered = if (Headphones.supports(format.channelCount, format.sampleRate))
++                format.buildUpon().setChannelCount(2).build() else format
++            val pcm16Format = rendered.buildUpon()
+                 .setPcmEncoding(C.ENCODING_PCM_16BIT)
+                 .build()
+-            val floatFormat = format.buildUpon()
++            val floatFormat = rendered.buildUpon()
+                 .setPcmEncoding(C.ENCODING_PCM_FLOAT)
+                 .build()
+             val pcm16Playable =
+@@ -912,10 +927,11 @@ class PrecisionAudioSink(
+ 
+     private fun publishTelemetry(inEncoding: PcmEncoding, outEncoding: PcmEncoding) {
+         if (!isAudible()) return
+-        publishOutputExactness(inEncoding, outEncoding)
++        if (headphones != null) AudioOutputStatus.publishOutputExactness(exact = false, detail = "Headphone rendering")
++        else publishOutputExactness(inEncoding, outEncoding)
+         AudioOutputStatus.publishDsp(
+             decoderOutputEncoding = encodingLabel(mapFromPcmEncoding(inEncoding)),
+-            dspFormat = "Float32",
++            dspFormat = if (headphones != null) "HRTF → stereo" else "Float32",
+             dspAvailable = true,
+         )
+     }
+diff --git a/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt b/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt
+index e6b8afe..b2f90d1 100644
+--- a/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt
++++ b/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt
+@@ -1049,6 +1049,28 @@ fun SettingsScreen(
+                     )
+                 }
+             }
++            row("Headphone surround", "audio", "binaural HRTF") {
++                val active by AppSettings.headphoneSurround.collectAsStateWithLifecycle()
++                BypassedByBitPerfect(bitPerfectReady) {
++                    SettingsRow(
++                        icon = SfIcons.SurroundSound,
++                        title = "Headphone surround", subtitle = "5.1 and 7.1 to stereo • MIT KEMAR by Bill Gardner and Keith Martin, MIT Media Lab, 1994",
++                        trailing = { IosSwitch(checked = active, onCheckedChange = AppSettings::setHeadphoneSurround) },
++                        onClick = { AppSettings.setHeadphoneSurround(!active) },
++                    )
++                }
++            }
++            row("Stereo speakers in headphones", "audio", "binaural HRTF") {
++                val active by AppSettings.stereoRoom.collectAsStateWithLifecycle()
++                BypassedByBitPerfect(bitPerfectReady) {
++                    SettingsRow(
++                        icon = SfIcons.SurroundSound,
++                        title = "Stereo speakers in headphones", subtitle = "Place stereo music in front of you • 44.1 or 48 kHz",
++                        trailing = { IosSwitch(checked = active, onCheckedChange = AppSettings::setStereoRoom) },
++                        onClick = { AppSettings.setStereoRoom(!active) },
++                    )
++                }
++            }
+             row("Mochy 8D", "audio", "orbit") {
+                 val active by AppSettings.mochyOrbit.collectAsStateWithLifecycle()
+                 BypassedByBitPerfect(bitPerfectReady) {
+diff --git a/app/src/main/res/values-b+zh+Hant/strings.xml b/app/src/main/res/values-b+zh+Hant/strings.xml
+index fe8852c..fa2c293 100644
+--- a/app/src/main/res/values-b+zh+Hant/strings.xml
++++ b/app/src/main/res/values-b+zh+Hant/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Studio</string>
++    <string name="app_name">Resonance Space</string>
+     <string name="playback_channel_name">正在播放</string>
+     <string name="download_channel_name">下載</string>
+     <string name="download_channel_description">正在儲存到你的音樂資料夾的歌曲</string>
+diff --git a/app/src/main/res/values-de/strings.xml b/app/src/main/res/values-de/strings.xml
+index 6330ba4..d6b1e71 100644
+--- a/app/src/main/res/values-de/strings.xml
++++ b/app/src/main/res/values-de/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Studio</string>
++    <string name="app_name">Resonance Space</string>
+     <string name="playback_channel_name">Wird wiedergegeben</string>
+     <string name="download_channel_name">Downloads</string>
+     <string name="download_channel_description">Songs, die in deinem Musikordner gespeichert werden</string>
+diff --git a/app/src/main/res/values-es/strings.xml b/app/src/main/res/values-es/strings.xml
+index 2144025..5f91e67 100644
+--- a/app/src/main/res/values-es/strings.xml
++++ b/app/src/main/res/values-es/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Studio</string>
++    <string name="app_name">Resonance Space</string>
+     <string name="playback_channel_name">Reproduciendo</string>
+     <string name="download_channel_name">Descargas</string>
+     <string name="download_channel_description">Canciones guardadas en tu carpeta Música</string>
+diff --git a/app/src/main/res/values-fr/strings.xml b/app/src/main/res/values-fr/strings.xml
+index 6cead12..ec67b62 100644
+--- a/app/src/main/res/values-fr/strings.xml
++++ b/app/src/main/res/values-fr/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Studio</string>
++    <string name="app_name">Resonance Space</string>
+     <string name="playback_channel_name">Lecture en cours</string>
+     <string name="download_channel_name">Téléchargements</string>
+     <string name="download_channel_description">Chansons enregistrées dans votre dossier Musique</string>
+diff --git a/app/src/main/res/values-he/strings.xml b/app/src/main/res/values-he/strings.xml
+index 3c6f436..4b3d6b3 100644
+--- a/app/src/main/res/values-he/strings.xml
++++ b/app/src/main/res/values-he/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version='1.0' encoding='utf-8'?>
+ <resources>
+-    <string name="app_name">Resonance Studio</string>
++    <string name="app_name">Resonance Space</string>
+     <string name="playback_channel_name">מתנגן כעת</string>
+     <string name="download_channel_name">הורדות</string>
+     <string name="download_channel_description">שירים שנשמרים בתיקיית המוזיקה שלך</string>
+diff --git a/app/src/main/res/values-hi/strings.xml b/app/src/main/res/values-hi/strings.xml
+index 0a59178..4f80b77 100644
+--- a/app/src/main/res/values-hi/strings.xml
++++ b/app/src/main/res/values-hi/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Studio</string>
++    <string name="app_name">Resonance Space</string>
+     <string name="playback_channel_name">अभी चल रहा है</string>
+     <string name="download_channel_name">डाउनलोड</string>
+     <string name="download_channel_description">आपके संगीत फ़ोल्डर में सेव हो रहे गाने</string>
+diff --git a/app/src/main/res/values-id/strings.xml b/app/src/main/res/values-id/strings.xml
+index a691a3a..db4ef76 100644
+--- a/app/src/main/res/values-id/strings.xml
++++ b/app/src/main/res/values-id/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Studio</string>
++    <string name="app_name">Resonance Space</string>
+     <string name="playback_channel_name">Sedang diputar</string>
+     <string name="download_channel_name">Unduhan</string>
+     <string name="download_channel_description">Lagu yang sedang disimpan ke folder Musik Anda</string>
+diff --git a/app/src/main/res/values-it/strings.xml b/app/src/main/res/values-it/strings.xml
+index b3e25d7..21b9f85 100644
+--- a/app/src/main/res/values-it/strings.xml
++++ b/app/src/main/res/values-it/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Studio</string>
++    <string name="app_name">Resonance Space</string>
+     <string name="playback_channel_name">In riproduzione</string>
+     <string name="download_channel_name">Download</string>
+     <string name="download_channel_description">Brani salvati nella tua cartella Musica</string>
+diff --git a/app/src/main/res/values-ja/strings.xml b/app/src/main/res/values-ja/strings.xml
+index 1d4034c..b3c0d4e 100644
+--- a/app/src/main/res/values-ja/strings.xml
++++ b/app/src/main/res/values-ja/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Studio</string>
++    <string name="app_name">Resonance Space</string>
+     <string name="playback_channel_name">再生中</string>
+     <string name="download_channel_name">ダウンロード</string>
+     <string name="download_channel_description">ミュージックフォルダに保存中の曲</string>
+diff --git a/app/src/main/res/values-ko/strings.xml b/app/src/main/res/values-ko/strings.xml
+index 71fa06c..506b4e7 100644
+--- a/app/src/main/res/values-ko/strings.xml
++++ b/app/src/main/res/values-ko/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Studio</string>
++    <string name="app_name">Resonance Space</string>
+     <string name="playback_channel_name">지금 재생 중</string>
+     <string name="download_channel_name">다운로드</string>
+     <string name="download_channel_description">음악 폴더에 저장하는 중인 곡</string>
+diff --git a/app/src/main/res/values-pl/strings.xml b/app/src/main/res/values-pl/strings.xml
+index 91b35d3..e4c8e21 100644
+--- a/app/src/main/res/values-pl/strings.xml
++++ b/app/src/main/res/values-pl/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version='1.0' encoding='utf-8'?>
+ <resources>
+-    <string name="app_name">Resonance Studio</string>
++    <string name="app_name">Resonance Space</string>
+     <string name="playback_channel_name">Teraz gra</string>
+     <string name="download_channel_name">Pobrane</string>
+     <string name="download_channel_description">Utwory są zapisywane do folderu Muzyka</string>
+diff --git a/app/src/main/res/values-pt/strings.xml b/app/src/main/res/values-pt/strings.xml
+index 2a1cdbc..99a51bc 100644
+--- a/app/src/main/res/values-pt/strings.xml
++++ b/app/src/main/res/values-pt/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version='1.0' encoding='utf-8'?>
+ <resources>
+-    <string name="app_name">Resonance Studio</string>
++    <string name="app_name">Resonance Space</string>
+     <string name="playback_channel_name">Tocando agora</string>
+     <string name="download_channel_name">Downloads</string>
+     <string name="download_channel_description">Músicas sendo salvas na sua pasta de Música</string>
+diff --git a/app/src/main/res/values-ru/strings.xml b/app/src/main/res/values-ru/strings.xml
+index c625e5a..48d3d50 100644
+--- a/app/src/main/res/values-ru/strings.xml
++++ b/app/src/main/res/values-ru/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Studio</string>
++    <string name="app_name">Resonance Space</string>
+     <string name="playback_channel_name">Сейчас играет</string>
+     <string name="download_channel_name">Загрузки</string>
+     <string name="download_channel_description">Песни сохраняются в папку «Музыка»</string>
+diff --git a/app/src/main/res/values-th/strings.xml b/app/src/main/res/values-th/strings.xml
+index 56dc54f..d7fd2d7 100644
+--- a/app/src/main/res/values-th/strings.xml
++++ b/app/src/main/res/values-th/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Studio</string>
++    <string name="app_name">Resonance Space</string>
+     <string name="playback_channel_name">กำลังเล่น</string>
+     <string name="download_channel_name">การดาวน์โหลด</string>
+     <string name="download_channel_description">เพลงที่กำลังบันทึกลงในโฟลเดอร์เพลงของคุณ</string>
+diff --git a/app/src/main/res/values-tr/strings.xml b/app/src/main/res/values-tr/strings.xml
+index d67a2cd..1783235 100644
+--- a/app/src/main/res/values-tr/strings.xml
++++ b/app/src/main/res/values-tr/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Studio</string>
++    <string name="app_name">Resonance Space</string>
+     <string name="playback_channel_name">Şu an çalıyor</string>
+     <string name="download_channel_name">İndirmeler</string>
+     <string name="download_channel_description">Müzik klasörüne kaydedilen şarkılar</string>
+diff --git a/app/src/main/res/values-vi/strings.xml b/app/src/main/res/values-vi/strings.xml
+index dec2de6..9db3e45 100644
+--- a/app/src/main/res/values-vi/strings.xml
++++ b/app/src/main/res/values-vi/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name">Resonance Studio</string>
++    <string name="app_name">Resonance Space</string>
+     <string name="playback_channel_name">Đang phát</string>
+     <string name="download_channel_name">Tải xuống</string>
+     <string name="download_channel_description">Các bài hát đang được lưu vào thư mục Nhạc của bạn</string>
+diff --git a/app/src/main/res/values-zh-rHK/strings.xml b/app/src/main/res/values-zh-rHK/strings.xml
+index ac6e1fd..733f11e 100644
+--- a/app/src/main/res/values-zh-rHK/strings.xml
++++ b/app/src/main/res/values-zh-rHK/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Studio</string>
++    <string name="app_name">Resonance Space</string>
+     <string name="playback_channel_name">正在播放</string>
+     <string name="download_channel_name">下載</string>
+     <string name="download_channel_description">正在儲存到你的音樂資料夾的歌曲</string>
+diff --git a/app/src/main/res/values-zh-rTW/strings.xml b/app/src/main/res/values-zh-rTW/strings.xml
+index 53dc8cb..85d4bcf 100644
+--- a/app/src/main/res/values-zh-rTW/strings.xml
++++ b/app/src/main/res/values-zh-rTW/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Studio</string>
++    <string name="app_name">Resonance Space</string>
+     <string name="playback_channel_name">正在播放</string>
+     <string name="download_channel_name">下載</string>
+     <string name="download_channel_description">正在儲存到你的音樂資料夾的歌曲</string>
+diff --git a/app/src/main/res/values-zh/strings.xml b/app/src/main/res/values-zh/strings.xml
+index ea7f8ce..627ead7 100644
+--- a/app/src/main/res/values-zh/strings.xml
++++ b/app/src/main/res/values-zh/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Studio</string>
++    <string name="app_name">Resonance Space</string>
+     <string name="playback_channel_name">正在播放</string>
+     <string name="download_channel_name">下载</string>
+     <string name="download_channel_description">正在保存到你的音乐文件夹的歌曲</string>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 1dfe1b1..a280ca3 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Studio</string>
++    <string name="app_name">Resonance Space</string>
+     <string name="playback_channel_name">Now playing</string>
+     <string name="download_channel_name">Downloads</string>
+     <string name="download_channel_description">Songs being saved to your Music folder</string>

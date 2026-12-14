@@ -16,6 +16,9 @@ git apply "$base/resonance/motion.patch"
 git apply "$base/resonance/studio.patch"
 git apply "$base/resonance/atmos.patch"
 git apply "$base/resonance/decoder.patch"
+git apply "$base/resonance/space.patch"
+cp "$base/resonance/spatial/"{headphones.cpp,kemar.h} app/src/main/cpp/
+cp "$base/resonance/spatial/Headphones.kt" app/src/main/java/com/music/bitchord/playback/audio/
 if [[ -z "${ANDROID_NDK:-}" ]]; then
     export ANDROID_NDK="${ANDROID_NDK_HOME:-$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)}"
 fi
