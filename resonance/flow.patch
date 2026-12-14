@@ -1,0 +1,548 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 3d0917e..7f01fcb 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -86,13 +86,13 @@ android {
+     }
+ 
+     defaultConfig {
+-        applicationId = "app.williamkery.resonance.space"
++        applicationId = "app.williamkery.resonance.flow"
+         // 26 keeps reach wide; real-time blur (RenderEffect) kicks in on API 31+,
+         // Haze falls back to a translucent scrim below that.
+         minSdk = 26
+         targetSdk = 36
+         versionCode = rootProject.extra["bitchordVersionCode"] as Int
+-        versionName = "0.6.0-space"
++        versionName = "0.7.0-flow"
+ 
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+ 
+diff --git a/app/src/main/java/com/music/bitchord/MainActivity.kt b/app/src/main/java/com/music/bitchord/MainActivity.kt
+index 2172a76..c57d068 100644
+--- a/app/src/main/java/com/music/bitchord/MainActivity.kt
++++ b/app/src/main/java/com/music/bitchord/MainActivity.kt
+@@ -2046,6 +2046,9 @@ private fun BitChordApp(
+      * still connecting the first time this runs, and returning empty-handed
+      * without spending the request is what lets the second run serve it.
+      */
++    val reopenAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
++        if (uri != null) MusicLink.consume(Intent(Intent.ACTION_VIEW, uri))
++    }
+     val linkRequest by MusicLink.pending.collectAsStateWithLifecycle()
+     LaunchedEffect(linkRequest, controller) {
+         val request = linkRequest ?: return@LaunchedEffect
+@@ -2104,6 +2107,18 @@ private fun BitChordApp(
+             // intent lasts as long as this task; a persistable one, when the
+             // sender offered it, keeps the track playable after a restart.
+             is LinkRequest.LocalFile -> {
++                // Android may hide unindexed audio extensions under scoped storage.
++                val local = request.uri
++                if (local.scheme == "file" && withContext(Dispatchers.IO) {
++                        local.path?.let { !java.io.File(it).canRead() } ?: true
++                    }) {
++                    MusicLink.handled()
++                    Toast.makeText(context, "Select the audio file to grant read access", Toast.LENGTH_LONG).show()
++                    runCatching { reopenAudio.launch(arrayOf("*/*")) }.onFailure {
++                        Toast.makeText(context, R.string.couldnt_open_link, Toast.LENGTH_SHORT).show()
++                    }
++                    return@LaunchedEffect
++                }
+                 runCatching {
+                     context.contentResolver.takePersistableUriPermission(
+                         request.uri,
+diff --git a/app/src/main/java/com/music/bitchord/playback/PlaybackService.kt b/app/src/main/java/com/music/bitchord/playback/PlaybackService.kt
+index 2416a65..8fa17a4 100644
+--- a/app/src/main/java/com/music/bitchord/playback/PlaybackService.kt
++++ b/app/src/main/java/com/music/bitchord/playback/PlaybackService.kt
+@@ -1195,6 +1195,9 @@ class PlaybackService : MediaLibraryService() {
+          * broken app looks like from the outside.
+          */
+         override fun onPlayerError(error: PlaybackException) {
++            if (android.os.Build.SUPPORTED_ABIS.firstOrNull() == "x86_64") {
++                println("ResonanceFailure " + error.errorCodeName + " " + error.cause?.javaClass?.simpleName)
++            }
+             crossfade?.cancelAutoMixVisual()
+             // The player this fired on, which is by definition the one the
+             // session is currently pointed at.
+diff --git a/app/src/main/res/values-b+zh+Hant/strings.xml b/app/src/main/res/values-b+zh+Hant/strings.xml
+index fa2c293..fd1d393 100644
+--- a/app/src/main/res/values-b+zh+Hant/strings.xml
++++ b/app/src/main/res/values-b+zh+Hant/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Space</string>
++    <string name="app_name">Resonance Flow</string>
+     <string name="playback_channel_name">正在播放</string>
+     <string name="download_channel_name">下載</string>
+     <string name="download_channel_description">正在儲存到你的音樂資料夾的歌曲</string>
+diff --git a/app/src/main/res/values-de/strings.xml b/app/src/main/res/values-de/strings.xml
+index d6b1e71..60c6863 100644
+--- a/app/src/main/res/values-de/strings.xml
++++ b/app/src/main/res/values-de/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Space</string>
++    <string name="app_name">Resonance Flow</string>
+     <string name="playback_channel_name">Wird wiedergegeben</string>
+     <string name="download_channel_name">Downloads</string>
+     <string name="download_channel_description">Songs, die in deinem Musikordner gespeichert werden</string>
+diff --git a/app/src/main/res/values-es/strings.xml b/app/src/main/res/values-es/strings.xml
+index 5f91e67..5770f90 100644
+--- a/app/src/main/res/values-es/strings.xml
++++ b/app/src/main/res/values-es/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Space</string>
++    <string name="app_name">Resonance Flow</string>
+     <string name="playback_channel_name">Reproduciendo</string>
+     <string name="download_channel_name">Descargas</string>
+     <string name="download_channel_description">Canciones guardadas en tu carpeta Música</string>
+diff --git a/app/src/main/res/values-fr/strings.xml b/app/src/main/res/values-fr/strings.xml
+index ec67b62..d901cdd 100644
+--- a/app/src/main/res/values-fr/strings.xml
++++ b/app/src/main/res/values-fr/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Space</string>
++    <string name="app_name">Resonance Flow</string>
+     <string name="playback_channel_name">Lecture en cours</string>
+     <string name="download_channel_name">Téléchargements</string>
+     <string name="download_channel_description">Chansons enregistrées dans votre dossier Musique</string>
+diff --git a/app/src/main/res/values-he/strings.xml b/app/src/main/res/values-he/strings.xml
+index 4b3d6b3..1cdcc0a 100644
+--- a/app/src/main/res/values-he/strings.xml
++++ b/app/src/main/res/values-he/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version='1.0' encoding='utf-8'?>
+ <resources>
+-    <string name="app_name">Resonance Space</string>
++    <string name="app_name">Resonance Flow</string>
+     <string name="playback_channel_name">מתנגן כעת</string>
+     <string name="download_channel_name">הורדות</string>
+     <string name="download_channel_description">שירים שנשמרים בתיקיית המוזיקה שלך</string>
+diff --git a/app/src/main/res/values-hi/strings.xml b/app/src/main/res/values-hi/strings.xml
+index 4f80b77..85c33fc 100644
+--- a/app/src/main/res/values-hi/strings.xml
++++ b/app/src/main/res/values-hi/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Space</string>
++    <string name="app_name">Resonance Flow</string>
+     <string name="playback_channel_name">अभी चल रहा है</string>
+     <string name="download_channel_name">डाउनलोड</string>
+     <string name="download_channel_description">आपके संगीत फ़ोल्डर में सेव हो रहे गाने</string>
+diff --git a/app/src/main/res/values-id/strings.xml b/app/src/main/res/values-id/strings.xml
+index db4ef76..a454f63 100644
+--- a/app/src/main/res/values-id/strings.xml
++++ b/app/src/main/res/values-id/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Space</string>
++    <string name="app_name">Resonance Flow</string>
+     <string name="playback_channel_name">Sedang diputar</string>
+     <string name="download_channel_name">Unduhan</string>
+     <string name="download_channel_description">Lagu yang sedang disimpan ke folder Musik Anda</string>
+diff --git a/app/src/main/res/values-it/strings.xml b/app/src/main/res/values-it/strings.xml
+index 21b9f85..8a139be 100644
+--- a/app/src/main/res/values-it/strings.xml
++++ b/app/src/main/res/values-it/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Space</string>
++    <string name="app_name">Resonance Flow</string>
+     <string name="playback_channel_name">In riproduzione</string>
+     <string name="download_channel_name">Download</string>
+     <string name="download_channel_description">Brani salvati nella tua cartella Musica</string>
+diff --git a/app/src/main/res/values-ja/strings.xml b/app/src/main/res/values-ja/strings.xml
+index b3c0d4e..17d24f4 100644
+--- a/app/src/main/res/values-ja/strings.xml
++++ b/app/src/main/res/values-ja/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Space</string>
++    <string name="app_name">Resonance Flow</string>
+     <string name="playback_channel_name">再生中</string>
+     <string name="download_channel_name">ダウンロード</string>
+     <string name="download_channel_description">ミュージックフォルダに保存中の曲</string>
+diff --git a/app/src/main/res/values-ko/strings.xml b/app/src/main/res/values-ko/strings.xml
+index 506b4e7..cbe1226 100644
+--- a/app/src/main/res/values-ko/strings.xml
++++ b/app/src/main/res/values-ko/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Space</string>
++    <string name="app_name">Resonance Flow</string>
+     <string name="playback_channel_name">지금 재생 중</string>
+     <string name="download_channel_name">다운로드</string>
+     <string name="download_channel_description">음악 폴더에 저장하는 중인 곡</string>
+diff --git a/app/src/main/res/values-pl/strings.xml b/app/src/main/res/values-pl/strings.xml
+index e4c8e21..0acb823 100644
+--- a/app/src/main/res/values-pl/strings.xml
++++ b/app/src/main/res/values-pl/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version='1.0' encoding='utf-8'?>
+ <resources>
+-    <string name="app_name">Resonance Space</string>
++    <string name="app_name">Resonance Flow</string>
+     <string name="playback_channel_name">Teraz gra</string>
+     <string name="download_channel_name">Pobrane</string>
+     <string name="download_channel_description">Utwory są zapisywane do folderu Muzyka</string>
+diff --git a/app/src/main/res/values-pt/strings.xml b/app/src/main/res/values-pt/strings.xml
+index 99a51bc..3bdb83f 100644
+--- a/app/src/main/res/values-pt/strings.xml
++++ b/app/src/main/res/values-pt/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version='1.0' encoding='utf-8'?>
+ <resources>
+-    <string name="app_name">Resonance Space</string>
++    <string name="app_name">Resonance Flow</string>
+     <string name="playback_channel_name">Tocando agora</string>
+     <string name="download_channel_name">Downloads</string>
+     <string name="download_channel_description">Músicas sendo salvas na sua pasta de Música</string>
+diff --git a/app/src/main/res/values-ru/strings.xml b/app/src/main/res/values-ru/strings.xml
+index 48d3d50..46126ae 100644
+--- a/app/src/main/res/values-ru/strings.xml
++++ b/app/src/main/res/values-ru/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Space</string>
++    <string name="app_name">Resonance Flow</string>
+     <string name="playback_channel_name">Сейчас играет</string>
+     <string name="download_channel_name">Загрузки</string>
+     <string name="download_channel_description">Песни сохраняются в папку «Музыка»</string>
+diff --git a/app/src/main/res/values-th/strings.xml b/app/src/main/res/values-th/strings.xml
+index d7fd2d7..56a0cf7 100644
+--- a/app/src/main/res/values-th/strings.xml
++++ b/app/src/main/res/values-th/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Space</string>
++    <string name="app_name">Resonance Flow</string>
+     <string name="playback_channel_name">กำลังเล่น</string>
+     <string name="download_channel_name">การดาวน์โหลด</string>
+     <string name="download_channel_description">เพลงที่กำลังบันทึกลงในโฟลเดอร์เพลงของคุณ</string>
+diff --git a/app/src/main/res/values-tr/strings.xml b/app/src/main/res/values-tr/strings.xml
+index 1783235..9e0f640 100644
+--- a/app/src/main/res/values-tr/strings.xml
++++ b/app/src/main/res/values-tr/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Space</string>
++    <string name="app_name">Resonance Flow</string>
+     <string name="playback_channel_name">Şu an çalıyor</string>
+     <string name="download_channel_name">İndirmeler</string>
+     <string name="download_channel_description">Müzik klasörüne kaydedilen şarkılar</string>
+diff --git a/app/src/main/res/values-vi/strings.xml b/app/src/main/res/values-vi/strings.xml
+index 9db3e45..4f5b41b 100644
+--- a/app/src/main/res/values-vi/strings.xml
++++ b/app/src/main/res/values-vi/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name">Resonance Space</string>
++    <string name="app_name">Resonance Flow</string>
+     <string name="playback_channel_name">Đang phát</string>
+     <string name="download_channel_name">Tải xuống</string>
+     <string name="download_channel_description">Các bài hát đang được lưu vào thư mục Nhạc của bạn</string>
+diff --git a/app/src/main/res/values-zh-rHK/strings.xml b/app/src/main/res/values-zh-rHK/strings.xml
+index 733f11e..f3fd499 100644
+--- a/app/src/main/res/values-zh-rHK/strings.xml
++++ b/app/src/main/res/values-zh-rHK/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Space</string>
++    <string name="app_name">Resonance Flow</string>
+     <string name="playback_channel_name">正在播放</string>
+     <string name="download_channel_name">下載</string>
+     <string name="download_channel_description">正在儲存到你的音樂資料夾的歌曲</string>
+diff --git a/app/src/main/res/values-zh-rTW/strings.xml b/app/src/main/res/values-zh-rTW/strings.xml
+index 85d4bcf..1567a41 100644
+--- a/app/src/main/res/values-zh-rTW/strings.xml
++++ b/app/src/main/res/values-zh-rTW/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Space</string>
++    <string name="app_name">Resonance Flow</string>
+     <string name="playback_channel_name">正在播放</string>
+     <string name="download_channel_name">下載</string>
+     <string name="download_channel_description">正在儲存到你的音樂資料夾的歌曲</string>
+diff --git a/app/src/main/res/values-zh/strings.xml b/app/src/main/res/values-zh/strings.xml
+index 627ead7..8f1452a 100644
+--- a/app/src/main/res/values-zh/strings.xml
++++ b/app/src/main/res/values-zh/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Space</string>
++    <string name="app_name">Resonance Flow</string>
+     <string name="playback_channel_name">正在播放</string>
+     <string name="download_channel_name">下载</string>
+     <string name="download_channel_description">正在保存到你的音乐文件夹的歌曲</string>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index a280ca3..26bcebf 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Resonance Space</string>
++    <string name="app_name">Resonance Flow</string>
+     <string name="playback_channel_name">Now playing</string>
+     <string name="download_channel_name">Downloads</string>
+     <string name="download_channel_description">Songs being saved to your Music folder</string>
+diff --git a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/AudioTap.kt b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/AudioTap.kt
+index d71c219..6bfb69c 100644
+--- a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/AudioTap.kt
++++ b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/AudioTap.kt
+@@ -39,6 +39,8 @@ object AudioTap {
+ 
+     val wanted: Boolean get() = listeners > 0
+ 
++    internal val revision: Long get() = lastWriteNanos
++
+     /** whether music went through recently: pictures settle into their idle motion when not */
+     val isLive: Boolean get() = System.nanoTime() - lastWriteNanos < 400_000_000L
+ 
+@@ -62,7 +64,12 @@ object AudioTap {
+         var w = writeIndex
+         var i = 0
+         val inv = 1.0 / channels
+-        repeat(frames) {
++        if (channels == 2) {
++            repeat(frames) {
++                ring[(w++ and Mask.toLong()).toInt()] = (samples[i] + samples[i+1]) * .5f
++                i += 2
++            }
++        } else repeat(frames) {
+             var sum = 0.0
+             for (c in 0 until channels) sum += samples[i + c]
+             ring[(w and Mask.toLong()).toInt()] = (sum * inv).toFloat()
+@@ -79,11 +86,10 @@ object AudioTap {
+         val lag = (sampleRate * PlaybackLagSeconds).toLong()
+         val end = writeIndex - lag
+         if (end < count || count + lag > RingSize) return false
+-        var r = end - count
+-        for (i in 0 until count) {
+-            into[i] = ring[(r and Mask.toLong()).toInt()]
+-            r++
+-        }
++        val start = ((end - count) and Mask.toLong()).toInt()
++        val first = minOf(count, RingSize - start)
++        ring.copyInto(into, 0, start, start + first)
++        if (first < count) ring.copyInto(into, first, 0, count - first)
+         return !busy.get() && writeIndex >= end + lag && writeIndex - (end - count) <= RingSize
+     }
+ 
+@@ -105,8 +111,16 @@ internal class SpectrumAnalyzer(private val bands: DoubleArray) {
+     private val window = DoubleArray(size) { 0.5 - 0.5 * cos(2.0 * PI * it / (size - 1)) }
+     val levels = FloatArray(bands.size) { -90f }
+ 
++    private val cachedDb = FloatArray(bands.size)
++    private var analyzed = 0L
++
+     /** returns false (and lets the levels fall) when nothing is playing */
+     fun update(): Boolean {
++        val revision = AudioTap.revision
++        if (revision == analyzed && AudioTap.isLive) {
++            smooth()
++            return true
++        }
+         val live = AudioTap.read(samples)
+         if (!live) {
+             for (i in levels.indices) levels[i] = max(-90f, levels[i] - 2.5f)
+@@ -129,11 +143,19 @@ internal class SpectrumAnalyzer(private val bands: DoubleArray) {
+                 if (m > peak) peak = m
+                 from++
+             }
+-            val db = (20.0 * log10(max(sqrt(peak) * norm, 1e-6))).toFloat()
++            cachedDb[b] = (20.0 * log10(max(sqrt(peak) * norm, 1e-6))).toFloat()
++        }
++        analyzed = revision
++        smooth()
++        return true
++    }
++
++    private fun smooth() {
++        for (b in bands.indices) {
++            val db = cachedDb[b]
+             // quick to rise, slow to fall, like a meter
+             levels[b] = if (db > levels[b]) levels[b] + (db - levels[b]) * 0.6f else max(db, levels[b] - 1.6f)
+         }
+-        return true
+     }
+ 
+     private val firstBin = IntArray(bands.size)
+@@ -150,43 +172,36 @@ internal class SpectrumAnalyzer(private val bands: DoubleArray) {
+         cachedRate = rate
+     }
+ 
++    // The same radix-2 plan serves every 2048-sample window.
++    private val reversed = IntArray(size) { Integer.reverse(it) ushr (32 - Integer.numberOfTrailingZeros(size)) }
++    private val cosine = DoubleArray(size / 2) { cos(-2.0 * PI * it / size) }
++    private val sine = DoubleArray(size / 2) { sin(-2.0 * PI * it / size) }
++
+     private fun fft(re: DoubleArray, im: DoubleArray) {
+-        val n = re.size
+-        var j = 0
+-        for (i in 1 until n) {
+-            var bit = n shr 1
+-            while (j and bit != 0) {
+-                j = j xor bit
+-                bit = bit shr 1
+-            }
+-            j = j xor bit
++        for (i in 1 until size) {
++            val j = reversed[i]
+             if (i < j) {
+                 val tr = re[i]; re[i] = re[j]; re[j] = tr
+-                val ti = im[i]; im[i] = im[j]; im[j] = ti
+             }
+         }
++        // All imaginary inputs start at zero.
+         var len = 2
+-        while (len <= n) {
+-            val ang = -2.0 * PI / len
+-            val wr = cos(ang)
+-            val wi = sin(ang)
++        while (len <= size) {
++            val stride = size / len
++            val half = len / 2
+             var i = 0
+-            while (i < n) {
+-                var cr = 1.0
+-                var ci = 0.0
+-                val half = len / 2
++            while (i < size) {
+                 for (k in 0 until half) {
+-                    val ur = re[i + k]
+-                    val ui = im[i + k]
+-                    val vr = re[i + k + half] * cr - im[i + k + half] * ci
+-                    val vi = re[i + k + half] * ci + im[i + k + half] * cr
+-                    re[i + k] = ur + vr
+-                    im[i + k] = ui + vi
+-                    re[i + k + half] = ur - vr
+-                    im[i + k + half] = ui - vi
+-                    val nr = cr * wr - ci * wi
+-                    ci = cr * wi + ci * wr
+-                    cr = nr
++                    val cr = cosine[k * stride]
++                    val ci = sine[k * stride]
++                    val a = i + k
++                    val b = a + half
++                    val vr = re[b] * cr - im[b] * ci
++                    val vi = re[b] * ci + im[b] * cr
++                    re[b] = re[a] - vr
++                    im[b] = im[a] - vi
++                    re[a] += vr
++                    im[a] += vi
+                 }
+                 i += len
+             }
+diff --git a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/NowPlayingScreen.kt b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/NowPlayingScreen.kt
+index a240f60..7cd51f5 100644
+--- a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/NowPlayingScreen.kt
++++ b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/NowPlayingScreen.kt
+@@ -1195,14 +1195,15 @@ fun NowPlayingScreen(
+     // backdrop decode runs after the track hand-off has settled; lyrics and
+     // queue are then composed offscreen on separate beats rather than all three
+     // competing with the song change. Opening a panel early bypasses its wait.
+-    var playerPrewarmStage by remember(song.videoId) { mutableIntStateOf(0) }
++    val playerPrewarmStage = remember(song.videoId) { mutableIntStateOf(0) }
++    val blurPrewarmed by remember(playerPrewarmStage) { derivedStateOf { playerPrewarmStage.intValue >= 1 } }
+     LaunchedEffect(song.videoId) {
+         delay(600)
+-        playerPrewarmStage = 1 // 128px backdrop decode + CPU blur
++        playerPrewarmStage.intValue = 1 // 128px backdrop decode + CPU blur
+         delay(650)
+-        playerPrewarmStage = 2 // lyrics layout
++        playerPrewarmStage.intValue = 2 // lyrics layout
+         delay(650)
+-        playerPrewarmStage = 3 // queue layout and initial scroll
++        playerPrewarmStage.intValue = 3 // queue layout and initial scroll
+     }
+     // Whether the lyrics or queue list is actively mid-scroll. The player's own
+     // swipe gestures — skip-by-drag and the dismiss band — are suppressed for
+@@ -2019,7 +2020,7 @@ fun NowPlayingScreen(
+         seed = blurSeed,
+         currentSelectionOnly = ambient.direct != null,
+         prepare = playerTheme == PlayerTheme.SIMPLE || landscape || tabletArtworkBackdrop ||
+-            lyricsOpen || queueOpen || playerPrewarmStage >= 1,
++            lyricsOpen || queueOpen || blurPrewarmed,
+     )
+     val blurMix = ambient.mixFor(blurSeed != null)
+     val heldBlurAvailable = remember(blurMix) {
+@@ -4320,7 +4321,7 @@ fun NowPlayingScreen(
+                         // panel, and doesn't then listen for the sleeve leaving the
+                         // header — which is its first frame of moving.
+                         val lyricsPanelVisible = lyricsOpen && collapseDone
+-                        if (lyricsPanelVisible || playerPrewarmStage >= 2) {
++                        if (lyricsPanelVisible || (lyricsOpen || (!lyrics.isNullOrEmpty() && playerPrewarmStage.intValue >= 2))) {
+                                 LyricsTranslationMotion(
+                                     trigger = lyricsTranslation.transition,
+                                     reduceMotion = lyricsTranslation.reduceMotion,
+@@ -4445,7 +4446,7 @@ fun NowPlayingScreen(
+                         val queueDeckInset = (queueContentHeight - maxHeight).coerceAtLeast(0.dp)
+                         val queuePanelVisible = !lyricsOpen &&
+                             (queueDragging || (queueOpen && queueShowing && collapseDone))
+-                        if (queuePanelVisible || playerPrewarmStage >= 3 || queuePaneMounted) {
++                        if (queuePanelVisible || queuePaneMounted || queueOpen || playerPrewarmStage.intValue >= 3) {
+                             // Retain the list's state even if it was opened before prewarm.
+                             SideEffect { queuePaneMounted = true }
+                             Column(
+diff --git a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/ResonanceStrip.kt b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/ResonanceStrip.kt
+index 5a6be0f..5f05baf 100644
+--- a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/ResonanceStrip.kt
++++ b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/ResonanceStrip.kt
+@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
+ import androidx.lifecycle.compose.collectAsStateWithLifecycle
+ import com.music.bitchord.ui.rememberIsForeground
+ import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.channels.Channel
+ import kotlinx.coroutines.delay
+ import kotlinx.coroutines.isActive
+ import kotlinx.coroutines.withContext
+@@ -40,6 +41,7 @@ internal fun ResonanceStrip(
+         val count = if (wave) 88 else 40
+         val display = remember { FloatArray(count) }
+         val target = remember { FloatArray(count) }
++        val wake = remember { Channel<Unit>(Channel.CONFLATED) }
+         var tick by remember { mutableIntStateOf(0) }
+         var live by remember { mutableStateOf(false) }
+         LaunchedEffect(Unit) {
+@@ -65,7 +67,10 @@ internal fun ResonanceStrip(
+                         true
+                     }
+                     if (fresh) {
+-                        next.copyInto(target)
++                        if (!live || !next.contentEquals(target)) {
++                            next.copyInto(target)
++                            wake.trySend(Unit)
++                        }
+                         live = true
+                     } else if (!AudioTap.isLive) {
+                         // A busy writer is a missed observation, not stopped music.
+@@ -82,10 +87,15 @@ internal fun ResonanceStrip(
+             // does not scale up with 90/120 Hz screens.
+             LaunchedEffect(Unit) {
+                 var last = 0L
++                var moving = true
+                 while (isActive) {
++                    if (!moving) {
++                        wake.receive()
++                        last = 0L
++                    }
+                     withFrameNanos { now ->
+-                        val delta = if (last == 0L) 0L else (now - last).coerceAtLeast(0L)
+-                        val amount = if (last == 0L) 1f else
++                        val delta = if (last == 0L) 8_333_333L else (now - last).coerceAtLeast(0L)
++                        val amount = if (tick == 0) 1f else
+                             (1.0 - kotlin.math.exp(-delta / 24000000.0)).toFloat()
+                         last = now
+                         var changed = false
+@@ -96,6 +106,7 @@ internal fun ResonanceStrip(
+                                 changed = true
+                             }
+                         }
++                        moving = changed
+                         if (changed || tick == 0) tick++
+                     }
+                 }

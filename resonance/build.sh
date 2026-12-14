@@ -17,6 +17,7 @@ git apply "$base/resonance/studio.patch"
 git apply "$base/resonance/atmos.patch"
 git apply "$base/resonance/decoder.patch"
 git apply "$base/resonance/space.patch"
+git apply "$base/resonance/flow.patch"
 cp "$base/resonance/spatial/"{headphones.cpp,kemar.h} app/src/main/cpp/
 cp "$base/resonance/spatial/Headphones.kt" app/src/main/java/com/music/bitchord/playback/audio/
 if [[ -z "${ANDROID_NDK:-}" ]]; then

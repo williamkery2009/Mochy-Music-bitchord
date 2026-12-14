@@ -74,10 +74,12 @@ adb shell pidof "$app"
 grep -q 'state=PLAYING' proof/$1/surround-session.txt
 adb logcat -d -s System.out:I >proof/$1/renderer.txt
 grep -F "ResonanceHRTF channels=6 rate=48000" proof/$1/renderer.txt
-adb push /tmp/Core.ec3 /sdcard/Music/Core.ec3
-adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Music/Core.ec3
+adb shell mkdir -p "/sdcard/Android/media/$app"
+adb logcat -c
+adb push /tmp/Core.ec3 /sdcard/Android/media/$app/Core.ec3
+adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Android/media/$app/Core.ec3
 sleep 3
-adb shell am start -a android.intent.action.VIEW -d file:///sdcard/Music/Core.ec3 -t audio/eac3 -p "$app"
+adb shell am start -a android.intent.action.VIEW -d file:///sdcard/Android/media/$app/Core.ec3 -t audio/eac3 -p "$app"
 sleep 6
 adb shell am start -n "$app/com.music.bitchord.MainActivity" --ez bitchord.openPlayer true
 sleep 8
@@ -87,4 +89,7 @@ adb logcat -d | grep -iE 'ResonanceCodec|eac3|e-ac-3|ffmpeg|PlaybackException' |
 adb logcat -b crash -d >proof/$1/crash.txt
 adb shell pidof "$app"
 ! grep -F "$app" proof/$1/crash.txt
+adb logcat -d -s System.out:I >proof/$1/core-renderer.txt
+grep -q "state=PLAYING" proof/$1/core-session.txt
+grep -F "ResonanceHRTF channels=6 rate=48000" proof/$1/core-renderer.txt
 adb shell am force-stop "$app"
