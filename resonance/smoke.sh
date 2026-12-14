@@ -72,4 +72,15 @@ adb logcat -b crash -d >proof/$1/crash.txt
 adb shell pidof "$app"
 ! grep -F "$app" proof/$1/crash.txt
 grep -q 'state=PLAYING' proof/$1/surround-session.txt
+adb push /tmp/Core.ec3 /sdcard/Music/Core.ec3
+adb shell am start -a android.intent.action.VIEW -d file:///sdcard/Music/Core.ec3 -t audio/eac3 -p "$app"
+sleep 6
+adb shell am start -n "$app/com.music.bitchord.MainActivity" --ez bitchord.openPlayer true
+sleep 8
+adb exec-out screencap -p >proof/$1/core.png
+adb shell dumpsys media_session >proof/$1/core-session.txt
+adb logcat -d | grep -iE 'ResonanceCodec|eac3|e-ac-3|ffmpeg|PlaybackException' | tail -100 >proof/$1/decoder.txt
+adb logcat -b crash -d >proof/$1/crash.txt
+adb shell pidof "$app"
+! grep -F "$app" proof/$1/crash.txt
 adb shell am force-stop "$app"

@@ -15,6 +15,15 @@ git apply "$base/resonance/live.patch"
 git apply "$base/resonance/motion.patch"
 git apply "$base/resonance/studio.patch"
 git apply "$base/resonance/atmos.patch"
+git apply "$base/resonance/decoder.patch"
+if [[ -z "${ANDROID_NDK:-}" ]]; then
+    export ANDROID_NDK="${ANDROID_NDK_HOME:-$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)}"
+fi
+ABIS=x86_64 bash native/ffmpeg/build.sh
+for lib in app/src/main/jniLibs/*/libffmpegJNI.so; do
+    readelf -Ws "$lib" > "$work/codec-symbols"
+    if grep -E 'UND +(ff_|avcodec_|avutil_)' "$work/codec-symbols"; then exit 1; fi
+done
 bash gradlew --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs="-Xmx5g -Dfile.encoding=UTF-8" :app:assembleProdRelease
 mkdir -p "$base/build/out"
 for apk in app/build/outputs/apk/prod/release/*.apk; do

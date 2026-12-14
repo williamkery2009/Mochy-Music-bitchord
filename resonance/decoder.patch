@@ -1,0 +1,49 @@
+diff --git a/app/src/main/java/com/music/bitchord/playback/PlaybackService.kt b/app/src/main/java/com/music/bitchord/playback/PlaybackService.kt
+index 693354d..237c3cc 100644
+--- a/app/src/main/java/com/music/bitchord/playback/PlaybackService.kt
++++ b/app/src/main/java/com/music/bitchord/playback/PlaybackService.kt
+@@ -1385,6 +1385,10 @@ class PlaybackService : MediaLibraryService() {
+             initializationDurationMs: Long,
+         ) {
+             AudioOutputStatus.publishDecoder(decoderName)
++            if (android.os.Build.SUPPORTED_ABIS.firstOrNull() == "x86_64") {
++                println("ResonanceCodec decoder=" + decoderName + " path=" +
++                    com.music.bitchord.data.sources.DeviceCodecs.path)
++            }
+             TrackLog.i(
+                 "AUDIO_OUT",
+                 "decoder=$decoderName initialized in ${initializationDurationMs}ms",
+diff --git a/native/ffmpeg/build.sh b/native/ffmpeg/build.sh
+index a2d7cc6..9ea4dfb 100644
+--- a/native/ffmpeg/build.sh
++++ b/native/ffmpeg/build.sh
+@@ -44,7 +44,8 @@ SRC="$WORK/librempeg"
+ if [ ! -d "$SRC/.git" ]; then
+     mkdir -p "$WORK"
+     # autocrlf off: configure is a shell script and dies on CRLF.
+-    git -c core.autocrlf=false clone "$LIBREMPEG_URL" "$SRC"
++    git init -q "$SRC"
++    git -C "$SRC" remote add origin "$LIBREMPEG_URL"
+ fi
+ git -C "$SRC" -c core.autocrlf=false fetch --depth 1 origin "$LIBREMPEG_COMMIT" 2>/dev/null || true
+ git -C "$SRC" -c advice.detachedHead=false checkout -q "$LIBREMPEG_COMMIT"
+@@ -90,7 +91,7 @@ build_abi() {
+         -L"$native_prefix/lib" \
+         -Wl,--start-group -lavcodec -lavfilter -lavutil -Wl,--end-group -llog -lm \
+         -static-libstdc++ -Wl,--exclude-libs,ALL -Wl,--gc-sections \
+-        -Wl,-z,max-page-size=16384 -Wl,-soname,libffmpegJNI.so \
++        -Wl,--no-undefined -Wl,-z,max-page-size=16384 -Wl,-soname,libffmpegJNI.so \
+         -o "$out/libffmpegJNI.so"
+     "$TC/llvm-strip$EXE" --strip-unneeded "$out/libffmpegJNI.so"
+     echo "    $(wc -c < "$out/libffmpegJNI.so") bytes -> $out/libffmpegJNI.so"
+@@ -101,8 +102,8 @@ for abi in $ABIS; do
+     case $abi in
+         arm64-v8a) build_abi arm64-v8a aarch64-linux-android aarch64 armv8-a "" "" ;;
+         armeabi-v7a) build_abi armeabi-v7a armv7a-linux-androideabi arm armv7-a "-mfpu=neon -mfloat-abi=softfp" "--enable-neon" ;;
+-        # No nasm on the build machine; x86_64 is the emulator, not a phone.
+-        x86_64) build_abi x86_64 x86_64-linux-android x86_64 x86-64 "" "--disable-x86asm" ;;
++        # The x86 DSP initializers are linked only with NASM enabled.
++        x86_64) build_abi x86_64 x86_64-linux-android x86_64 x86-64 "" "--enable-x86asm" ;;
+         *) echo "unknown ABI $abi" >&2; exit 1 ;;
+     esac
+ done

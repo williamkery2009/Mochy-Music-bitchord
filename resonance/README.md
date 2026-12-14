@@ -19,3 +19,5 @@ Account integrations includes Last.fm setup for a personal API key and optional 
 
 ### Dolby Atmos preference
 atmos.patch follows studio.patch. Settings > Audio quality > Dolby Atmos now prefers a platform JOC decoder, accepts a platform E-AC-3 core decoder, then checks that the bundled FFmpeg renderer supports both MIME types. The software path plays the channel bed only. The source must supply the rendition and output hardware still determines rendering. Direct playback can be switched off explicitly from this row. Ordinary E-AC-3 is labelled Dolby Digital Plus. The generated emulator test is 5.1 E-AC-3 without JOC metadata.
+
+The final decoder.patch rebuilds the x86_64 extension with NASM. Install nasm, readelf and Android NDK before building. ARM libraries remain as supplied upstream. The emulator reports the decoder name and Atmos capability in logcat for verification. No track names are logged by that diagnostic.

@@ -19,7 +19,12 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
       - name: Build Resonance
-        run: bash resonance/build.sh
+        run: |
+          if ! command -v nasm; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends nasm
+          fi
+          bash resonance/build.sh
       - name: Check APK
         run: |
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
@@ -60,6 +65,7 @@ jobs:
             sudo apt-get install -y --no-install-recommends ffmpeg
           fi
           ffmpeg -loglevel error -f lavfi -i "sine=frequency=440:sample_rate=48000:duration=60" -ac 6 -c:a eac3 -b:a 384k -f mp4 /tmp/Surround.m4a
+          ffmpeg -loglevel error -i /tmp/Surround.m4a -c:a copy -f eac3 /tmp/Core.ec3
           ffprobe -v error -show_entries stream=codec_name,channels,sample_rate /tmp/Surround.m4a
       - uses: reactivecircus/android-emulator-runner@v2
         with:
