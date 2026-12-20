@@ -1,0 +1,63 @@
+diff --git a/app/src/main/java/com/music/bitchord/connect/LanConnect.kt b/app/src/main/java/com/music/bitchord/connect/LanConnect.kt
+index c1785c8..c496f92 100644
+--- a/app/src/main/java/com/music/bitchord/connect/LanConnect.kt
++++ b/app/src/main/java/com/music/bitchord/connect/LanConnect.kt
+@@ -380,31 +380,38 @@ object LanConnect {
+         if (server != null) return
+         _enabled.value = true
+         scope.launch {
+-            val started = listOf(ConnectProtocol.DEFAULT_PORT, 0).firstNotNullOfOrNull { candidate ->
+-                runCatching {
+-                    embeddedServer(CIO, port = candidate, host = "0.0.0.0") {
+-                        install(WebSockets) {
+-                            pingPeriod = 10.seconds
+-                            timeout = 25.seconds
+-                            maxFrameSize = 2L * 1024 * 1024
+-                        }
+-                        routing {
+-                            webSocket(ConnectProtocol.PATH) {
+-                                // A desktop scanning the network says hello and hangs up;
+-                                // a dropped link mid-handshake is not worth a stack trace.
+-                                runCatching { handle(this) }
+-                                    .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it else Log.d(TAG, "session ended: ${it.message}") }
+-                            }
+-                        }
+-                    }.also { it.start(wait = false) }
+-                }.onFailure { Log.w(TAG, "port $candidate: ${it.message}") }.getOrNull()
++            // Network ports are shared between Android packages. Leave BitChord's
++            // fixed port free; Android allocates Resonance a separate port in the
++            // bind itself. mDNS advertises the actual port to desktop peers.
++            val started = embeddedServer(CIO, port = 0, host = "0.0.0.0") {
++                install(WebSockets) {
++                    pingPeriod = 10.seconds
++                    timeout = 25.seconds
++                    maxFrameSize = 2L * 1024 * 1024
++                }
++                routing {
++                    webSocket(ConnectProtocol.PATH) {
++                        runCatching { handle(this) }
++                            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it else Log.d(TAG, "session ended: ${it.message}") }
++                    }
++                }
++            }
++            val boundPort = try {
++                started.start(wait = false)
++                withTimeoutOrNull(5_000) { started.engine.resolvedConnectors().firstOrNull()?.port }
++            } catch (e: kotlinx.coroutines.CancellationException) {
++                throw e
++            } catch (e: Exception) {
++                Log.w(TAG, "Connect did not start", e)
++                null
+             }
+-            if (started == null) {
++            if (boundPort == null || boundPort == 0 || !_enabled.value) {
++                runCatching { started.stop(500, 1500) }
+                 _enabled.value = false
+                 return@launch
+             }
+             server = started
+-            port = started.engine.resolvedConnectors().firstOrNull()?.port ?: ConnectProtocol.DEFAULT_PORT
++            port = boundPort
+             Log.i(TAG, "listening on $port")
+             withContext(Dispatchers.Main) { registerNsd() }
+         }

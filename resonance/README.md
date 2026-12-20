@@ -98,3 +98,11 @@ holding the route for 30 seconds. To check switching on a real device, start
 with ordinary Android audio in both apps. Then repeat with only one app using
 exclusive output. This change does not establish the cause of either app's
 reported crash.
+
+### Running alongside official BitChord
+
+Reproduced on Android 16: the second app could exit with a Connect server bind
+error even before music played. Resonance now requests an OS-assigned Connect
+port and advertises the actual port via mDNS. The official app retains its own
+default port. The fork's desktop discovery now depends on mDNS; a client
+hard-coded to BitChord's default port will not find Resonance by that port.
