@@ -1,3 +1,30 @@
+## Resonance Prism · BitChord 1.11.1
+
+[William Kery’s fork](https://github.com/williamkery2009/Mochy-Music-bitchord/tree/resonance-prism) combines [BitChord by Kushagra Singh](https://github.com/kushagrasinghx/BitChord/tree/7fea3d11b6e76d142ff78ce36fd24034c820cac0) with audio effects adapted from [Mochy Music by realidkroo](https://github.com/realidkroo/Mochy-Music). The original BitChord artwork and Settings links remain. The root README preserves Mochy’s original documentation, ViviMusic and Metrolist acknowledgements and contributor credits. The Orchard-derived transition code retains its AGPL notices. See the project licenses and individual source headers.
+
+### What changed
+
+- **Playback** uses official BitChord 1.11.1, including updated YouTube stream resolution, background lyric support, queue controls, and karaoke. The official AutoMix controller, model management, analyzer, vocal tracking and transition planner are unchanged. Use the AutoMix toggle in the queue. Model downloads require a network connection.
+- **Home** uses your monthly Replay songs, with all-time history as a fallback, plus signed-in recent plays. Listen again feeds Speed Dial. Up to four different artists seed track radios. Each recommendation row has up to twelve songs, with a maximum of three per artist. Songs already in the listening sample or another recommendation row are excluded. Pull down to refresh after playing songs from Search.
+- **Discovery** skips generic regional shelves and country-based genre preferences. You can still open a category yourself. Provider radios may suggest any language. Private local file paths are excluded from radio seeds. Online recommendations need a connection and enough listening history.
+- **Karaoke** can try stem separation on more 64-bit phones. The fixed eight-core check is removed. Phones below the previous memory cutoff can qualify with 1.5 GB of available memory above Android’s low-memory threshold at startup. The official speed test still turns off separation if the phone falls behind.
+- **Stereo vocal reduction** in Playback settings runs without a model. It attenuates the center of stereo audio by up to about 12 dB and preserves the side signal. Centered instruments may also become quieter. Turn off Karaoke and use processed playback for this effect. Mono, multichannel and direct bit-perfect paths bypass it.
+- **Output limits** still apply. A software E-AC-3 decode can play the channel bed. It cannot create Atmos height objects. True bit-perfect output, DAC controls, display rates and hardware-specific Android APIs depend on the phone and connected device. Account and provider requirements remain in effect.
+
+### Building this branch
+
+Run `bash resonance/build.sh` from the repository root with JDK 17, Android SDK, NDK, CMake, NASM and readelf. The root Android project builds Mochy separately. The Resonance script checks out official BitChord at `7fea3d11b6e76d142ff78ce36fd24034c820cac0`, applies `official-1.11.1.patch`, copies the spatial renderer, builds the emulator decoder and assembles the Android release under `build/out`. Earlier patches below are historical. Do not apply them again.
+
+The package remains `app.williamkery.resonance.prism`. CI uses temporary debug signing keys. If Android reports a signature mismatch, back up your library before uninstalling. An uninstall clears local history and preferences.
+
+### Verification
+
+The combined patch reproduced the edited source tree on a clean index. All 40 official common smart-playback tests passed in an isolated Kotlin runner. Twelve synthetic PCM checks covered mono bypass, center attenuation, side preservation and switching off at 44.1, 48 and 96 kHz. These checks do not test network recommendations or Android playback. Check the [Resonance workflow](https://github.com/williamkery2009/Mochy-Music-bitchord/actions/workflows/resonance.yml) for Android builds. Device listening and thermal performance still need a physical phone.
+
+---
+
+## Earlier Resonance development notes
+
 # Resonance for Android
 GPL-3.0. Run bash resonance/build.sh from this branch with JDK 17 and Android SDK (compile 37, NDK and CMake). This builds the complete BitChord phone project pinned to 06b658585891248bb7dafa117000b22540a96673 with the source changes in android.patch. Generated checkout lives under build/resonance.*. Outputs in build/out use the local Android debug key with R8 release optimizations. CI keys are temporary.
 

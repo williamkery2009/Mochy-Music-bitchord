@@ -1,3 +1,11 @@
+## Resonance Prism for Android
+
+This fork by [williamkery2009](https://github.com/williamkery2009) builds [BitChord 1.11.1 by Kushagra Singh](https://github.com/kushagrasinghx/BitChord) with effects adapted from [Mochy Music by realidkroo](https://github.com/realidkroo/Mochy-Music).
+
+**[Read our fork guide](resonance/README.md)** for personalized Home, official AutoMix, karaoke, device support and build instructions. [Android builds](https://github.com/williamkery2009/Mochy-Music-bitchord/actions/workflows/resonance.yml)
+
+---
+
 <img width="1799" height="927" alt="Frame 420" src="https://github.com/user-attachments/assets/27c15815-ac02-4785-99b8-9dc9d7ffd4a2" />
 
 <div align="center">
