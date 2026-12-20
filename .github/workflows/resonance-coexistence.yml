@@ -17,7 +17,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: Resonance-universal
-          run-id: 50582337961
+          run-id: 50587148775
           github-token: ${{ github.token }}
       - name: Fetch the official BitChord release
         run: |

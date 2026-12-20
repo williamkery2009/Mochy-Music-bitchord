@@ -54,8 +54,9 @@ play() {
   echo "Playback not confirmed for $pkg"; return 1
 }
 play "$a" resonance-first
-pa=$(pid "$a")
-pb=$(pid "$b")
+pa=$(pid "$a" || true)
+pb=$(pid "$b" || true)
+echo "After launching both apps: Resonance pid=$pa; BitChord pid=$pb"
 test -n "$pa" && test -n "$pb"
 play "$b" bitChord-takeover
 test "$(pid "$a")" = "$pa"
@@ -64,6 +65,14 @@ test "$(pid "$b")" = "$pb"
 play "$b" bitChord-repeat
 test "$(pid "$a")" = "$pa"
 test "$(pid "$b")" = "$pb"
+# Repeat while the official app starts first.
+adb shell am force-stop "$a"
+play "$b" bitChord-first
+pb=$(pid "$b")
+play "$a" resonance-second
+pa=$(pid "$a")
+test "$(pid "$b")" = "$pb"
+test -n "$pa"
 adb logcat -b crash -d >"$proof/crashes.txt"
 ! grep -E 'Process: (app\.williamkery\.resonance\.prism|com\.music\.bitchord)[, :]' "$proof/crashes.txt"
 echo "Both packages played and kept their original processes."
