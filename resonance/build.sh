@@ -12,6 +12,7 @@ git checkout -q --detach "$rev"
 git apply "$base/resonance/official-1.11.1.patch"
 git apply "$base/resonance/redmi.patch"
 git apply "$base/resonance/objects.patch"
+git apply "$base/resonance/playback-fix.patch"
 bash "$base/resonance/objects/build.sh"
 cp "$base/resonance/spatial/"{headphones.cpp,kemar.h} app/src/main/cpp/
 cp "$base/resonance/spatial/Headphones.kt" app/src/main/java/com/music/bitchord/playback/audio/
@@ -23,7 +24,7 @@ for lib in app/src/main/jniLibs/*/libffmpegJNI.so; do
     readelf -Ws "$lib" > "$work/codec-symbols"
     if grep -E 'UND +(ff_|avcodec_|avutil_)' "$work/codec-symbols"; then exit 1; fi
 done
-bash gradlew --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs="-Xmx5g -Dfile.encoding=UTF-8" :app:assembleProdRelease
+bash gradlew --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs="-Xmx5g -Dfile.encoding=UTF-8" :app:testProdDebugUnitTest --tests "*BitPerfectAudioSinkTest" :app:assembleProdRelease
 mkdir -p "$base/build/out"
 for apk in app/build/outputs/apk/prod/release/*.apk; do
   for arch in arm64-v8a universal armeabi-v7a x86_64; do

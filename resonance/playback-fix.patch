@@ -1,0 +1,85 @@
+diff --git a/app/src/main/java/com/music/bitchord/MainActivity.kt b/app/src/main/java/com/music/bitchord/MainActivity.kt
+index 27501ce4..2aa62889 100644
+--- a/app/src/main/java/com/music/bitchord/MainActivity.kt
++++ b/app/src/main/java/com/music/bitchord/MainActivity.kt
+@@ -3322,6 +3322,8 @@ private fun BitChordApp(
+                                 )
+                             } else if (pageRoute == AppRoute.Sources) {
+                                 SourcesScreen(
++                                    forceController = controller,
++                                    forceSong = player.song,
+                                     contentPadding = listPadding,
+                                     onEditSource = { editingSource = it },
+                                     onChooseSourceQuality = { choosingSourceQuality = it },
+diff --git a/app/src/main/java/com/music/bitchord/playback/audio/bitperfect/BitPerfectAudioSink.kt b/app/src/main/java/com/music/bitchord/playback/audio/bitperfect/BitPerfectAudioSink.kt
+index 455d0431..ec0637fd 100644
+--- a/app/src/main/java/com/music/bitchord/playback/audio/bitperfect/BitPerfectAudioSink.kt
++++ b/app/src/main/java/com/music/bitchord/playback/audio/bitperfect/BitPerfectAudioSink.kt
+@@ -749,7 +749,9 @@ internal class BitPerfectAudioSink(
+         private const val MAX_TIMESTAMP_DRIFT_US = 200_000L
+ 
+         /** A pause this long releases a direct USB or AAudio exclusive device. */
+-        const val IDLE_RELEASE_MS = 30_000L
++        // Do not hold the exclusive route for 30 seconds after focus loss.
++        // The existing suspend/resume path preserves queued PCM on a pause.
++        const val IDLE_RELEASE_MS = 500L
+         private const val NOT_PAUSED = -1L
+     }
+ }
+diff --git a/app/src/main/java/com/music/bitchord/ui/screens/SourcesScreen.kt b/app/src/main/java/com/music/bitchord/ui/screens/SourcesScreen.kt
+index 658475d6..ab7867c8 100644
+--- a/app/src/main/java/com/music/bitchord/ui/screens/SourcesScreen.kt
++++ b/app/src/main/java/com/music/bitchord/ui/screens/SourcesScreen.kt
+@@ -1,5 +1,11 @@
+ package com.music.bitchord.ui.screens
+ 
++import com.music.bitchord.playback.QueueShuffle
++import com.music.bitchord.playback.canonicalIndex
++import com.music.bitchord.playback.contextCycleId
++import com.music.bitchord.playback.queueEntryId
++import com.music.bitchord.playback.queueTier
++
+ import com.music.bitchord.ui.icons.SfIcons
+ import android.content.Intent
+ import android.content.pm.PackageManager
+@@ -100,8 +106,8 @@ import kotlin.math.roundToInt
+  */
+ @Composable
+ fun SourcesScreen(
+-    forceController: androidx.media3.session.MediaController? = null,
+-    forceSong: com.music.bitchord.data.model.Song? = null,
++    forceController: androidx.media3.session.MediaController?,
++    forceSong: com.music.bitchord.data.model.Song?,
+     contentPadding: PaddingValues,
+     /**
+      * Asks the activity to open the editor for a source — or for a new one,
+@@ -245,14 +251,26 @@ fun SourcesScreen(
+                                     val item = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                         com.music.bitchord.playback.ForcePlay.prepare(song, config.id)
+                                     }
++                                    val current = c.currentMediaItem
+                                     when {
+                                         item == null -> forceNote = "No playable match on " + config.displayName
+-                                        index < 0 || c.currentMediaItemIndex != index || before != c.currentMediaItem ||
+-                                            before?.mediaId != song.videoId -> forceNote = "Track changed. Try again."
++                                        index < 0 || before == null || current == null ||
++                                            c.currentMediaItemIndex != index || before.mediaId != current.mediaId ||
++                                            before.queueEntryId != current.queueEntryId || before.mediaId != song.videoId ->
++                                            forceNote = "Track changed. Try again."
++                                        !c.isCommandAvailable(androidx.media3.common.Player.COMMAND_CHANGE_MEDIA_ITEMS) ->
++                                            forceNote = "This playback session does not allow a source switch"
+                                         SourceRegistry.activeForPlayback().none { it.configId == config.id } ->
+                                             forceNote = "Source unavailable"
+                                         else -> {
+-                                            c.replaceMediaItem(index, item)
++                                            val replacement = QueueShuffle.withQueueMetadata(
++                                                item,
++                                                newEntryId = current.queueEntryId,
++                                                newCanonicalIndex = current.canonicalIndex,
++                                                newTier = current.queueTier,
++                                                newContextCycleId = current.contextCycleId,
++                                            )
++                                            c.replaceMediaItem(index, replacement)
+                                             c.seekTo(index, 0L)
+                                             c.prepare()
+                                             c.play()

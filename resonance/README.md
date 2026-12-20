@@ -85,3 +85,16 @@ Remove the signed-out Home banner. Account access remains available from the pro
 
 ## 0.9.0 Prism
 New adaptive launcher artwork with separate foreground, dark gradient background and themed icon. The welcome and shared UI use a monochrome version of the same play aperture. The animated gradient reuses radial brushes when just the positions change and reads tint animation values during draw. Palette cycling and drift pause offscreen. Full resolution and original blur and falloff remain.
+
+### Force Play and switching players
+
+The Sources screen now receives the active player and current track so its
+Force Play buttons can be used during playback. Switching sources keeps the
+queue entry's position and metadata. A provider still has to be enabled,
+available at the current quality setting, and able to serve a matching track.
+
+Exclusive USB/AAudio output is released shortly after pausing, instead of
+holding the route for 30 seconds. To check switching on a real device, start
+with ordinary Android audio in both apps. Then repeat with only one app using
+exclusive output. This change does not establish the cause of either app's
+reported crash.
