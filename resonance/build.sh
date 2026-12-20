@@ -10,6 +10,7 @@ git init -q
 git fetch --depth=1 --no-tags https://github.com/kushagrasinghx/BitChord.git "$rev"
 git checkout -q --detach "$rev"
 git apply "$base/resonance/official-1.11.1.patch"
+git apply "$base/resonance/redmi.patch"
 cp "$base/resonance/spatial/"{headphones.cpp,kemar.h} app/src/main/cpp/
 cp "$base/resonance/spatial/Headphones.kt" app/src/main/java/com/music/bitchord/playback/audio/
 if [[ -z "${ANDROID_NDK:-}" ]]; then

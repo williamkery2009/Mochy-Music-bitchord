@@ -1,0 +1,420 @@
+diff --git a/app/src/main/java/com/music/bitchord/RedmiProfile.kt b/app/src/main/java/com/music/bitchord/RedmiProfile.kt
+new file mode 100644
+index 00000000..97de8d5c
+--- /dev/null
++++ b/app/src/main/java/com/music/bitchord/RedmiProfile.kt
+@@ -0,0 +1,6 @@
++package com.music.bitchord
++
++internal object RedmiProfile {
++    val active = android.os.Build.MODEL.equals("2406ERN9CI", ignoreCase = true) ||
++        android.os.Build.MODEL.equals("Redmi 13 5G", ignoreCase = true)
++}
+diff --git a/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt b/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt
+index 65b4a1bc..ce9dc386 100644
+--- a/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt
++++ b/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt
+@@ -1204,6 +1204,20 @@ object AppSettings {
+      */
+     fun init(context: Context, authStore: AuthStore) {
+         prefs = context.getSharedPreferences("bitchord_settings", Context.MODE_PRIVATE)
++        // Apply once so later changes from Settings survive a restart.
++        if (com.music.bitchord.RedmiProfile.active && !prefs.getBoolean("redmi13_profile_v1", false)) {
++            prefs.edit()
++                .putBoolean(KEY_HIGH_PERFORMANCE_MODE, true)
++                .putInt(KEY_PERFORMANCE_REFRESH_RATE, 120)
++                .putBoolean(KEY_LIQUID_GLASS, true)
++                .putBoolean(KEY_GLASS_PERFORMANCE, false)
++                .putBoolean(KEY_PROGRESSIVE_BLUR, true)
++                .putBoolean(KEY_LYRICS_BLUR, true)
++                .putBoolean(KEY_DISABLE_BLEND_EFFECTS, false)
++                .putString(KEY_AUTOMIX_PERFORMANCE_MODE, AutomixPerformanceMode.PERFORMANCE.name)
++                .putBoolean("redmi13_profile_v1", true)
++                .apply()
++        }
+         this.authStore = authStore
+         moveSecretsOutOfSettings()
+         com.music.bitchord.data.spotify.LocalPlaylistStore.init(context)
+diff --git a/app/src/main/java/com/music/bitchord/playback/KaraokeProcessor.kt b/app/src/main/java/com/music/bitchord/playback/KaraokeProcessor.kt
+index ee748c42..61b47af5 100644
+--- a/app/src/main/java/com/music/bitchord/playback/KaraokeProcessor.kt
++++ b/app/src/main/java/com/music/bitchord/playback/KaraokeProcessor.kt
+@@ -42,6 +42,10 @@ class KaraokeProcessor {
+     @Volatile private var upcoming: KaraokeMaskSource? = null
+     @Volatile private var pastBoundary = false
+ 
++    private val center = com.music.bitchord.playback.audio.CenterReduction()
++    @Volatile var stereo = false
++        private set
++
+     private var sampleRate = 0
+     private var channels = 0
+     private var cut: StemCut? = null
+@@ -49,6 +53,18 @@ class KaraokeProcessor {
+     private var trackOffset = 0L
+     private var scratch = FloatArray(0)
+ 
++    // Reuse the lookup callback and its state on the audio thread.
++    private var blockSource: KaraokeMaskSource? = null
++    private var found = false
++    private var checked = false
++    private val lookup: (Long, Int, FloatArray) -> Boolean = { centre, channel, into ->
++        val sample = centre + trackOffset
++        checked = true
++        val ready = sample >= 0 && blockSource?.sharesAt(sample, sampleRate, channel, into) == true
++        if (ready) found = true
++        ready
++    }
++
+     /** Whether the last block went through the cut (false on a mono stream, or one the chain never sees). */
+     @Volatile var running = false
+         private set
+@@ -65,6 +81,7 @@ class KaraokeProcessor {
+     }
+ 
+     fun configure(sampleRate: Int, channelCount: Int) {
++        center.reset()
+         this.sampleRate = sampleRate
+         channels = channelCount
+         cut = null
+@@ -74,10 +91,18 @@ class KaraokeProcessor {
+         val frames = block.frameCount
+         if (!enabled || channels != 2 || sampleRate <= 0 || frames == 0) {
+             cut = null
++            center.reset()
++            stereo = false
+             running = false
+             return
+         }
+         running = true
++        if (com.music.bitchord.RedmiProfile.active && current == null && cut == null) {
++            stereo = true
++            cut = null
++            center.render(block, sampleRate, true, levels[StemSeparator.VOCALS])
++            return
++        }
+         val active = cut ?: StemCut().also {
+             cut = it
+             fed = 0
+@@ -87,11 +112,14 @@ class KaraokeProcessor {
+         if (blockTrackUs != C.TIME_UNSET) trackOffset = (blockTrackUs * sampleRate + 500_000L) / 1_000_000L - fed
+         if (scratch.size < frames * 2) scratch = FloatArray(frames * 2)
+         block.samples.copyInto(scratch, 0, 0, frames * 2)
+-        val source = if (pastBoundary) upcoming else current
+-        val offset = trackOffset
+-        active.process(scratch, frames, block.samples) { centre, channel, into ->
+-            val sample = centre + offset
+-            source != null && sample >= 0 && source.sharesAt(sample, sampleRate, channel, into)
++        blockSource = if (pastBoundary) upcoming else current
++        found = false
++        checked = false
++        active.process(scratch, frames, block.samples, lookup)
++        blockSource = null
++        if (com.music.bitchord.RedmiProfile.active) {
++            if (checked) stereo = !found
++            center.render(block, sampleRate, stereo, active.levels[StemSeparator.VOCALS])
+         }
+         fed += frames
+     }
+@@ -103,6 +131,8 @@ class KaraokeProcessor {
+ 
+     /** A seek or a skip: the audio starts again, and the service's current track is the one playing. */
+     fun flush() {
++        stereo = false
++        center.reset()
+         cut?.reset()
+         fed = 0
+         pastBoundary = false
+diff --git a/app/src/main/java/com/music/bitchord/playback/PlaybackService.kt b/app/src/main/java/com/music/bitchord/playback/PlaybackService.kt
+index 4d0a4aa3..916b4853 100644
+--- a/app/src/main/java/com/music/bitchord/playback/PlaybackService.kt
++++ b/app/src/main/java/com/music/bitchord/playback/PlaybackService.kt
+@@ -887,6 +887,10 @@ class PlaybackService : MediaLibraryService() {
+         val item = exoPlayer.currentMediaItem
+         if (karaokeSongId == null) karaokeSongId = item?.mediaId
+         active.levels = AppSettings.karaokeMix.value.stemLevels()
++        if (com.music.bitchord.playback.karaoke.KaraokeDevice.stereoOnly) {
++            active.setSources(null, null)
++            return
++        }
+         // Nothing for the next track: Karaoke goes off when it starts (see karaokeSongId),
+         // and its stems are the expensive part of the whole feature.
+         val (current, upcoming) = karaokeMasks.follow(item?.karaokeItem(exoPlayer.duration), null)
+@@ -920,12 +924,21 @@ class PlaybackService : MediaLibraryService() {
+     private fun publishKaraoke() {
+         val exoPlayer = player ?: return
+         val track = karaokeTrack
+-        track?.playheadAt(exoPlayer.currentPosition / 1000.0)
++        if (track != null && com.music.bitchord.RedmiProfile.active &&
++            (track.failed || com.music.bitchord.playback.karaoke.KaraokeDevice.stereoOnly)
++        ) {
++            activeKaraoke().setSources(null, null)
++            karaokeTrack = null
++            karaokeMasks.stop()
++        } else {
++            track?.playheadAt(exoPlayer.currentPosition / 1000.0)
++        }
+         // A tick or two of grace: the stage only reports once audio has been through it.
+         karaokeSilentTicks = if (exoPlayer.isPlaying && !activeKaraoke().running) karaokeSilentTicks + 1 else 0
+         AppSettings.karaokeStatus.value = when {
+-            track?.failed == true -> KaraokeStatus.Failed
+             karaokeSilentTicks > 2 -> KaraokeStatus.NotOnThisOutput
++            activeKaraoke().running && activeKaraoke().stereo -> KaraokeStatus.Stereo
++            track?.failed == true -> KaraokeStatus.Failed
+             track?.ready == true && !karaokeMasks.awaitingModel -> KaraokeStatus.Singing
+             else -> KaraokeStatus.Preparing
+         }
+diff --git a/app/src/main/java/com/music/bitchord/playback/audio/CenterReduction.kt b/app/src/main/java/com/music/bitchord/playback/audio/CenterReduction.kt
+index 36cb4c2f..f42b5c60 100644
+--- a/app/src/main/java/com/music/bitchord/playback/audio/CenterReduction.kt
++++ b/app/src/main/java/com/music/bitchord/playback/audio/CenterReduction.kt
+@@ -5,12 +5,13 @@ internal class CenterReduction {
+     private var amount = 0f
+     fun reset() { amount = 0f }
+ 
+-    fun render(block: AudioBlock, rate: Int, enabled: Boolean) {
++    fun render(block: AudioBlock, rate: Int, enabled: Boolean, vocals: Float = 0f) {
+         if (rate <= 0 || block.channelCount != 2 || (!enabled && amount == 0f)) return
+         val step = 0.75f / (rate * 0.025f).coerceAtLeast(1f)
++        val target = if (enabled) 0.75f * (1f - vocals.coerceIn(0f, 1f)) else 0f
+         val samples = block.samples
+         for (i in 0 until block.sampleCount step 2) {
+-            amount = if (enabled) minOf(0.75f, amount + step) else maxOf(0f, amount - step)
++            amount = if (target > amount) minOf(target, amount + step) else maxOf(target, amount - step)
+             val mid = (samples[i] + samples[i + 1]) * (0.5f * amount)
+             samples[i] -= mid
+             samples[i + 1] -= mid
+diff --git a/app/src/main/java/com/music/bitchord/playback/audio/DspChain.kt b/app/src/main/java/com/music/bitchord/playback/audio/DspChain.kt
+index 1af89db5..43c04345 100644
+--- a/app/src/main/java/com/music/bitchord/playback/audio/DspChain.kt
++++ b/app/src/main/java/com/music/bitchord/playback/audio/DspChain.kt
+@@ -1,7 +1,5 @@
+ package com.music.bitchord.playback.audio
+ 
+-import android.util.Log
+-import com.music.bitchord.BuildConfig
+ import com.music.bitchord.playback.EqualizerProcessor
+ import com.music.bitchord.playback.KaraokeProcessor
+ import com.music.bitchord.playback.LoudnessProcessor
+@@ -45,7 +43,6 @@ class DspChain(
+     private val orbit = MochyOrbit()
+     private val room = MochyRoom()
+     private var currentSampleRate: Int = 0
+-    private var processCounter: Long = 0L
+ 
+     override fun configure(sampleRate: Int, channelCount: Int) {
+         this.currentSampleRate = sampleRate
+@@ -68,26 +65,6 @@ class DspChain(
+     override fun process(block: AudioBlock) {
+         if (block.frameCount == 0) return
+ 
+-        if (BuildConfig.DEBUG) {
+-            processCounter++
+-            if (processCounter == 1L || processCounter % 500L == 0L) {
+-                try {
+-                    val count = processCounter
+-                    val frames = block.frameCount
+-                    val sr = currentSampleRate
+-                    val spatialOn = spatial.enabled
+-                    val eqOn = equalizer.isEnabled
+-                    val transitionOn = transition.isFiltering
+-                    Log.d(
+-                        TAG,
+-                        "process() #$count frames=$frames sr=$sr " +
+-                            "spatial=$spatialOn eq=$eqOn transition=$transitionOn",
+-                    )
+-                } catch (_: Throwable) {
+-                }
+-            }
+-        }
+-
+         karaoke.process(block)
+         val settings = com.music.bitchord.data.settings.AppSettings
+         center.render(block, currentSampleRate, settings.reduceCenter.value && !settings.karaokeFeature.value)
+@@ -122,7 +99,6 @@ class DspChain(
+     }
+ 
+     override fun reset() {
+-        processCounter = 0L
+         karaoke.reset()
+         center.reset()
+         room.clear()
+@@ -133,9 +109,6 @@ class DspChain(
+         loudness.reset()
+     }
+ 
+-    companion object {
+-        private const val TAG = "DspChain"
+-    }
+ }
+ 
+ /** Whether any stage can lift the mix past full scale and needs the limiter. */
+diff --git a/app/src/main/java/com/music/bitchord/playback/karaoke/KaraokeDevice.kt b/app/src/main/java/com/music/bitchord/playback/karaoke/KaraokeDevice.kt
+index 2cbeec14..3bc048db 100644
+--- a/app/src/main/java/com/music/bitchord/playback/karaoke/KaraokeDevice.kt
++++ b/app/src/main/java/com/music/bitchord/playback/karaoke/KaraokeDevice.kt
+@@ -30,7 +30,10 @@ object KaraokeDevice {
+     private val _verdict = MutableStateFlow(Verdict.Unknown)
+     val verdict: StateFlow<Verdict> = _verdict.asStateFlow()
+ 
+-    /** Karaoke is out of reach here: too little memory, or timed too slow. */
++    val stereoOnly: Boolean
++        get() = com.music.bitchord.RedmiProfile.active && (!mayRun || verdict.value == Verdict.TooSlow)
++
++    /** On the Redmi the mic also works without the model. */
+     private val _unsupported = MutableStateFlow(false)
+     val unsupported: StateFlow<Boolean> = _unsupported.asStateFlow()
+ 
+@@ -56,7 +59,7 @@ object KaraokeDevice {
+         } else {
+             Verdict.Unknown
+         }
+-        _unsupported.value = !mayRun || _verdict.value == Verdict.TooSlow
++        _unsupported.value = !com.music.bitchord.RedmiProfile.active && (!mayRun || _verdict.value == Verdict.TooSlow)
+         Log.i(TAG, "memory ${memory.totalMem / 1_000_000} MB, ${Runtime.getRuntime().availableProcessors()} cores: " +
+             "may run $mayRun, verdict ${_verdict.value}")
+     }
+@@ -71,7 +74,7 @@ object KaraokeDevice {
+         val verdict = if (speed >= MIN_SPEED) Verdict.Capable else Verdict.TooSlow
+         Log.i(TAG, "separated ${"%.1f".format(audioSeconds)} s in $millis ms (${"%.2f".format(speed)}x): $verdict")
+         _verdict.value = verdict
+-        _unsupported.value = verdict == Verdict.TooSlow
++        _unsupported.value = !com.music.bitchord.RedmiProfile.active && verdict == Verdict.TooSlow
+         prefs?.edit()
+             ?.putInt(KEY_VERDICT, verdict.ordinal)
+             ?.putInt(KEY_VERSION, BuildConfig.VERSION_CODE)
+diff --git a/app/src/main/java/com/music/bitchord/playback/karaoke/KaraokeMasks.kt b/app/src/main/java/com/music/bitchord/playback/karaoke/KaraokeMasks.kt
+index 0bd40f98..e19c20f3 100644
+--- a/app/src/main/java/com/music/bitchord/playback/karaoke/KaraokeMasks.kt
++++ b/app/src/main/java/com/music/bitchord/playback/karaoke/KaraokeMasks.kt
+@@ -86,29 +86,30 @@ class KaraokeMasks(context: Context) {
+         }
+         awaitingModel = false
+         val copy = copyOf(item.uri) ?: return Result.NotYet
+-        val began = System.currentTimeMillis()
++        val began = android.os.SystemClock.elapsedRealtime()
+         val end = start + WINDOW_SECONDS
+         val decoded = copy.open()?.use { AudioDecoder.decodeRegionStereo(it, start, end) }
+             // A whole copy that won't decode here: past its end, unless it's the first window.
+             ?: return if (!copy.complete) Result.NotYet else if (index > 0) Result.PastEnd else Result.Failed
+         val (pcm, realStart) = decoded
+-        val decodedAt = System.currentTimeMillis() // TEMP-TIMING
+         val left = MelSpectrogram.resample(pcm.left, pcm.sampleRate, TrackMasks.MODEL_RATE) ?: return Result.Failed
+         val right = MelSpectrogram.resample(pcm.right, pcm.sampleRate, TrackMasks.MODEL_RATE) ?: return Result.Failed
+-        Log.i(TAG, "TEMP-TIMING decode ${decodedAt - began} ms, resample ${System.currentTimeMillis() - decodedAt} ms at ${pcm.sampleRate}")
+         val wanted = ((minOf(end, item.durationSeconds.takeIf { it > 0 } ?: end) - realStart) *
+             TrackMasks.MODEL_RATE).toInt()
+         // Short of what was asked for with more still to download: the rest isn't on disk yet.
+         if (!copy.complete && left.size < wanted * 0.98) return Result.NotYet
+-        val samples = minOf(left.size, StemSeparator.SEGMENT_SAMPLES)
++        val samples = minOf(left.size, right.size, StemSeparator.SEGMENT_SAMPLES)
+         if (samples == 0) return if (index > 0) Result.PastEnd else Result.Failed
+-        val result = separator.separate(left.copyOf(samples), right.copyOf(samples))
++        val result = separator.separate(
++            if (left.size == samples) left else left.copyOf(samples),
++            if (right.size == samples) right else right.copyOf(samples),
++        )
+             ?: return Result.Failed.also { Log.w(TAG, "No stems for ${item.id} window $index") }
+         // The first full window decides whether this phone can keep up (KaraokeDevice): each
+         // takes the playhead TrackMasks.STEP_SECONDS further, and costs its decode as well as
+-        // the model. One that can't loses the model, and the service turns Karaoke off.
++        // the model. A slow Redmi switches to stereo reduction.
+         if (samples >= StemSeparator.SEGMENT_SAMPLES * 0.9 &&
+-            KaraokeDevice.record(TrackMasks.STEP_SECONDS, System.currentTimeMillis() - began) ==
++            KaraokeDevice.record(TrackMasks.STEP_SECONDS, android.os.SystemClock.elapsedRealtime() - began) ==
+             KaraokeDevice.Verdict.TooSlow
+         ) {
+             AutomixModels.deleteKaraoke()
+diff --git a/app/src/main/java/com/music/bitchord/playback/smart/AutomixModels.kt b/app/src/main/java/com/music/bitchord/playback/smart/AutomixModels.kt
+index a1d21106..8fd7b827 100644
+--- a/app/src/main/java/com/music/bitchord/playback/smart/AutomixModels.kt
++++ b/app/src/main/java/com/music/bitchord/playback/smart/AutomixModels.kt
+@@ -79,7 +79,8 @@ object AutomixModels {
+     /** The models this phone has a use for: Karaoke's only once it is on in Settings, and only where it may run. */
+     private fun wanted(): List<Model> =
+         if (com.music.bitchord.data.settings.AppSettings.karaokeFeature.value &&
+-            com.music.bitchord.playback.karaoke.KaraokeDevice.mayRun
++            com.music.bitchord.playback.karaoke.KaraokeDevice.mayRun &&
++            !com.music.bitchord.playback.karaoke.KaraokeDevice.stereoOnly
+         ) EVERY else AUTOMIX
+ 
+     /** The wanted models together, for the settings line that says what is being fetched. */
+diff --git a/sharedUi/src/commonMain/composeResources/values/strings.xml b/sharedUi/src/commonMain/composeResources/values/strings.xml
+index c917f924..a1a9253f 100644
+--- a/sharedUi/src/commonMain/composeResources/values/strings.xml
++++ b/sharedUi/src/commonMain/composeResources/values/strings.xml
+@@ -144,6 +144,7 @@
+     <string name="translate_lyrics">Translate lyrics</string>
+     <string name="karaoke_start">Sing along: turn the vocals down</string>
+     <string name="karaoke_stop">Stop singing along</string>
++    <string name="karaoke_stereo">Stereo vocal reduction</string>
+     <string name="karaoke_preparing">Getting the vocals ready</string>
+     <string name="karaoke_not_on_output">Karaoke can’t change audio on this output</string>
+     <string name="karaoke_failed">Karaoke couldn’t read this song</string>
+diff --git a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/KaraokeControl.kt b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/KaraokeControl.kt
+index 810ec90b..e0633b30 100644
+--- a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/KaraokeControl.kt
++++ b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/KaraokeControl.kt
+@@ -66,6 +66,7 @@ import com.music.bitchord.sharedui.resources.karaoke_device_too_slow
+ import com.music.bitchord.sharedui.resources.karaoke_failed
+ import com.music.bitchord.sharedui.resources.karaoke_not_on_output
+ import com.music.bitchord.sharedui.resources.karaoke_preparing
++import com.music.bitchord.sharedui.resources.karaoke_stereo
+ import com.music.bitchord.sharedui.resources.karaoke_start
+ import com.music.bitchord.sharedui.resources.karaoke_stem_bass
+ import com.music.bitchord.sharedui.resources.karaoke_stem_drums
+@@ -146,7 +147,7 @@ internal fun KaraokeControl(enabled: Boolean = true, onTouch: () -> Unit = {}) {
+     val discAlpha by animateFloatAsState(if (on) 0.34f else 0.18f, label = "karaokeDisc")
+     val tint = when {
+         !enabled || unsupported -> chromeWhite(0.42f)
+-        on && status != KaraokeStatus.Singing && !preparing -> chromeWhite(0.42f)
++        on && status != KaraokeStatus.Singing && status != KaraokeStatus.Stereo && !preparing -> chromeWhite(0.42f)
+         on -> Color.White.copy(alpha = if (chrome) CHROME_FULL_ALPHA else 1f)
+         else -> chromeWhite(0.78f)
+     }
+@@ -159,6 +160,7 @@ internal fun KaraokeControl(enabled: Boolean = true, onTouch: () -> Unit = {}) {
+         unsupported -> stringResource(Res.string.karaoke_device_too_slow).takeIf { explaining }
+         !on -> null
+         status == KaraokeStatus.NotOnThisOutput -> stringResource(Res.string.karaoke_not_on_output)
++        status == KaraokeStatus.Stereo -> stringResource(Res.string.karaoke_stereo)
+         status == KaraokeStatus.Failed -> stringResource(Res.string.karaoke_failed)
+         preparing -> stringResource(Res.string.karaoke_preparing)
+         else -> null
+@@ -196,7 +198,7 @@ internal fun KaraokeControl(enabled: Boolean = true, onTouch: () -> Unit = {}) {
+                 properties = PopupProperties(focusable = false, clippingEnabled = false),
+             ) {
+                 AnimatedVisibility(visibleState = shown, enter = fadeIn(), exit = fadeOut()) {
+-                    StemColumn(stems = on && !unsupported, note = note, onTouch = onTouch)
++                    StemColumn(stereo = status == KaraokeStatus.Stereo, stems = on && !unsupported, note = note, onTouch = onTouch)
+                 }
+             }
+         }
+@@ -205,7 +207,7 @@ internal fun KaraokeControl(enabled: Boolean = true, onTouch: () -> Unit = {}) {
+ 
+ /** The four discs with their sliders, and any note, right-aligned over the mic. */
+ @Composable
+-private fun StemColumn(stems: Boolean, note: String?, onTouch: () -> Unit) {
++private fun StemColumn(stereo: Boolean, stems: Boolean, note: String?, onTouch: () -> Unit) {
+     val settings = PlayerSettings
+     val saved by settings.karaokeMix.collectAsStateWithLifecycle()
+     Column(
+@@ -224,6 +226,7 @@ private fun StemColumn(stems: Boolean, note: String?, onTouch: () -> Unit) {
+         }
+         if (stems) {
+             for (stem in KaraokeStem.entries) {
++                if (stereo && stem != KaraokeStem.Vocals) continue
+                 StemRow(stem, saved[stem]) {
+                     onTouch()
+                     settings.setKaraokeLevel(stem, it)
+diff --git a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/KaraokeStatus.kt b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/KaraokeStatus.kt
+index ec894e48..e3f7f5b5 100644
+--- a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/KaraokeStatus.kt
++++ b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/KaraokeStatus.kt
+@@ -9,6 +9,7 @@ enum class KaraokeStatus {
+ 
+     /** On, and the vocal is turned down to the slider. */
+     Singing,
++    Stereo,
+ 
+     /** On, but this output carries the track untouched (bit-perfect, or a mono stream), so there is nothing to cut. */
+     NotOnThisOutput,

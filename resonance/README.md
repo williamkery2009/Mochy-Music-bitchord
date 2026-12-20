@@ -11,9 +11,17 @@
 - **Stereo vocal reduction** in Playback settings runs without a model. It attenuates the center of stereo audio by up to about 12 dB and preserves the side signal. Centered instruments may also become quieter. Turn off Karaoke and use processed playback for this effect. Mono, multichannel and direct bit-perfect paths bypass it.
 - **Output limits** still apply. A software E-AC-3 decode can play the channel bed. It cannot create Atmos height objects. True bit-perfect output, DAC controls, display rates and hardware-specific Android APIs depend on the phone and connected device. Account and provider requirements remain in effect.
 
+### Redmi 13 5G
+
+The performance preset runs once on model 2406ERN9CI or Redmi 13 5G. It requests the supported display rate nearest 120 Hz, enables High Performance, Liquid Glass, progressive blur, lyric blur and blending, and selects four-thread AutoMix analysis. Settings remain editable. Android may limit refresh rate or CPU speed under heat or battery restrictions.
+
+Enable Karaoke in Playback settings and tap the mic in Lyrics. On processed stereo audio the vocals slider reduces the center signal while the model loads, when memory or speed is insufficient, or when the model has no data for that section. The label **Stereo vocal reduction** identifies this mode. The other three sliders appear when masks are available. For direct USB output switch off bit-perfect mode first. The manual center effect stays separate to avoid applying reduction twice.
+
+On a phone, check that lowering Vocals quiets centered singing, restoring it brings the original back and skipping turns Karaoke off. Check the next ordinary transition with AutoMix enabled. Compare scrolling and lyric animation after ten minutes of playback to check for heat-related throttling.
+
 ### Building this branch
 
-Run `bash resonance/build.sh` from the repository root with JDK 17, Android SDK, NDK, CMake, NASM and readelf. The root Android project builds Mochy separately. The Resonance script checks out official BitChord at `7fea3d11b6e76d142ff78ce36fd24034c820cac0`, applies `official-1.11.1.patch`, copies the spatial renderer, builds the emulator decoder and assembles the Android release under `build/out`. Earlier patches below are historical. Do not apply them again.
+Run `bash resonance/build.sh` from the repository root with JDK 17, Android SDK, NDK, CMake, NASM and readelf. The root Android project builds Mochy separately. The Resonance script checks out official BitChord at `7fea3d11b6e76d142ff78ce36fd24034c820cac0`, applies `official-1.11.1.patch` followed by `redmi.patch`, copies the spatial renderer, builds the emulator decoder and assembles the Android release under `build/out`. Earlier patches below are historical. Do not apply them again.
 
 The package remains `app.williamkery.resonance.prism`. CI uses temporary debug signing keys. If Android reports a signature mismatch, back up your library before uninstalling. An uninstall clears local history and preferences.
 
