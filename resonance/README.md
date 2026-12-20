@@ -23,7 +23,11 @@ On a phone, check that lowering Vocals quiets centered singing, restoring it bri
 
 On Redmi 13 5G, connect stereo headphones, disable bit-perfect output and enable both Dolby Atmos and Headphone surround. Reopen the track. The Atmos preference requests a mix when the source provides one. Check the audio pipeline for **OpenJOC · 7.1.4 → binaural**. This appears after object decoding produces audio. A source badge alone says nothing about the output.
 
-[OpenJOC 0.22.1](https://github.com/chyinan/OpenJOC/tree/b7f807fc77f077056a71da1979e5166de289874c) processes compatible unencrypted 48 kHz E-AC-3 JOC access units. It reconstructs object signals and applies their metadata in a virtual 7.1.4 layout. University of York SADIE II D1 KU100 measurements turn that scene into two headphone channels. This independent renderer has no Dolby certification. TrueHD, AC-4, protected streams and stereo upmixing are outside this path. Incompatible packets fall back to the channel mix. A seek resets the object session. A failed packet can cause a brief discontinuity.
+[OpenJOC 0.22.1](https://github.com/chyinan/OpenJOC/tree/b7f807fc77f077056a71da1979e5166de289874c) processes compatible unencrypted 48 kHz E-AC-3 JOC access units. It reconstructs object signals and applies their metadata in a virtual 7.1.4 layout. University of York SADIE II D1 KU100 or D2 KEMAR measurements turn that scene into two headphone channels. This independent renderer has no Dolby certification. TrueHD, AC-4, protected streams and stereo upmixing are outside this path. Incompatible packets fall back to the channel mix. A seek resets the object session. A failed packet can cause a brief discontinuity.
+
+On Redmi 13 5G, open **Settings → Atmos headphone sound**. Try the same chorus at a comfortable volume. Neutral keeps the original tonal balance. Music (default) gently lifts centered bass and vocal presence. Wide brings up the higher-frequency differences between the ears. The control follows playback after the buffered audio finishes. Compare KU100 and KEMAR by reopening the song after each change. These are two measured sets of directional filters. Neither is calibrated to your particular ears or earphones.
+
+The 48 kHz object path keeps a separate filter and peak envelope for each deck. It looks ahead within already decoded audio, releases gain over about 90 ms and bypasses extra spatial, orbit and room effects. The controls do not affect stereo, direct USB playback or ordinary Dolby Digital Plus fallback. The app cannot add Atmos metadata to those sources.
 
 The standard 5.1/7.1 renderer now applies the same gain as the stereo renderer to matching front channels. The object renderer adds 3 dB with stereo-linked peak protection. Start at a low listening volume. Different masters can still vary in loudness.
 
@@ -31,7 +35,7 @@ OpenJOC uses Apache 2.0. Copyright University of York for SADIE II. The APK incl
 
 ### Building this branch
 
-Run `bash resonance/build.sh` from the repository root with JDK 17, Android SDK, NDK, CMake, NASM, readelf and stable Rust 1.89+ with rustup. The root Android project builds Mochy separately. The Resonance script checks out official BitChord at `7fea3d11b6e76d142ff78ce36fd24034c820cac0`, applies `official-1.11.1.patch` followed by `redmi.patch` and `objects.patch`, builds OpenJOC, copies the spatial renderer, builds the emulator decoder and assembles the Android release under `build/out`. Earlier patches below are historical. Do not apply them again.
+Run `bash resonance/build.sh` from the repository root with JDK 17, Android SDK, NDK, CMake, NASM, readelf and stable Rust 1.89+ with rustup. The root Android project builds Mochy separately. The Resonance script checks out official BitChord at `7fea3d11b6e76d142ff78ce36fd24034c820cac0`, applies `official-1.11.1.patch` followed by `redmi.patch` `objects.patch`, `playback-fix.patch`, `connect-isolation.patch` and `voicing.patch`, builds OpenJOC, copies the spatial renderer, builds the emulator decoder and assembles the Android release under `build/out`. Earlier patches below are historical. Do not apply them again.
 
 The package remains `app.williamkery.resonance.prism`. CI uses temporary debug signing keys. If Android reports a signature mismatch, back up your library before uninstalling. An uninstall clears local history and preferences.
 

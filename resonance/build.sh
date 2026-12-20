@@ -14,6 +14,7 @@ git apply "$base/resonance/redmi.patch"
 git apply "$base/resonance/objects.patch"
 git apply "$base/resonance/playback-fix.patch"
 git apply "$base/resonance/connect-isolation.patch"
+git apply "$base/resonance/voicing.patch"
 bash "$base/resonance/objects/build.sh"
 cp "$base/resonance/spatial/"{headphones.cpp,kemar.h} app/src/main/cpp/
 cp "$base/resonance/spatial/Headphones.kt" app/src/main/java/com/music/bitchord/playback/audio/

@@ -1,0 +1,190 @@
+diff --git a/app/src/main/java/androidx/media3/decoder/ffmpeg/FfmpegAudioDecoder.java b/app/src/main/java/androidx/media3/decoder/ffmpeg/FfmpegAudioDecoder.java
+index d061407c..9d5c73a3 100644
+--- a/app/src/main/java/androidx/media3/decoder/ffmpeg/FfmpegAudioDecoder.java
++++ b/app/src/main/java/androidx/media3/decoder/ffmpeg/FfmpegAudioDecoder.java
+@@ -32,6 +32,7 @@ import androidx.media3.common.util.Util;
+ import androidx.media3.decoder.DecoderInputBuffer;
+ import androidx.media3.decoder.SimpleDecoder;
+ import androidx.media3.decoder.SimpleDecoderOutputBuffer;
++import com.music.bitchord.data.settings.AppSettings;
+ import java.nio.ByteBuffer;
+ import java.util.List;
+ 
+@@ -59,8 +60,8 @@ public final class FfmpegAudioDecoder
+ 
+   private long nativeContext; // May be reassigned on resetting the codec.
+   private boolean hasOutputFormat;
+-  private static native long jocCreate();
+-  private static native int jocProcess(long handle, @Nullable ByteBuffer input, int size, ByteBuffer output);
++  private static native long jocCreate(boolean kemar);
++  private static native int jocProcess(long handle, @Nullable ByteBuffer input, int size, ByteBuffer output, int mode);
+   private static native void jocClose(long handle);
+   private boolean tryObjects;
+   private long session;
+@@ -95,7 +96,7 @@ public final class FfmpegAudioDecoder
+     if (session == 0 || accepted <= emitted) return null;
+     SimpleDecoderOutputBuffer tail = new SimpleDecoderOutputBuffer(unused -> {});
+     ByteBuffer data = tail.init(0, 131072);
+-    int bytes = (int) Math.min(jocProcess(session, null, 0, data), (accepted - emitted) * 8);
++    int bytes = (int) Math.min(jocProcess(session, null, 0, data, AppSettings.currentObjectTone()), (accepted - emitted) * 8);
+     if (bytes <= 0) return null;
+     present(tail, data, bytes);
+     return tail;
+@@ -172,10 +173,10 @@ public final class FfmpegAudioDecoder
+       try {
+         if (session == 0) {
+           System.loadLibrary("resonance_joc");
+-          session = jocCreate();
++          session = jocCreate(AppSettings.useKemar());
+           originUs = inputBuffer.timeUs;
+         }
+-        int bytes = session == 0 ? -1 : jocProcess(session, inputData, inputSize, outputData);
++        int bytes = session == 0 ? -1 : jocProcess(session, inputData, inputSize, outputData, AppSettings.currentObjectTone());
+         if (bytes >= 0) {
+           accepted += 1536;
+           if (!stereoLocked) {
+diff --git a/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt b/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt
+index ce9dc386..5bb400dd 100644
+--- a/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt
++++ b/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt
+@@ -456,6 +456,19 @@ object AppSettings {
+         AudioTap.waveform.value = value
+         prefs.edit().putBoolean("visual.waveform", value).apply()
+     }
++    val objectTone = MutableStateFlow(1)
++    val objectKemar = MutableStateFlow(false)
++    @JvmStatic fun currentObjectTone(): Int = objectTone.value
++    @JvmStatic fun useKemar(): Boolean = objectKemar.value
++    fun setObjectTone(value: Int) {
++        objectTone.value = value.coerceIn(0, 2)
++        prefs.edit().putInt("jocTone", objectTone.value).apply()
++    }
++    fun setObjectKemar(value: Boolean) {
++        objectKemar.value = value
++        prefs.edit().putBoolean("jocKemar", value).apply()
++    }
++
+     val headphoneSurround = MutableStateFlow(true)
+     fun setHeadphoneSurround(value: Boolean) {
+         headphoneSurround.value = value
+@@ -1363,6 +1376,8 @@ object AppSettings {
+         AudioTap.enabled.value = prefs.getBoolean("visual.enabled", true)
+         AudioTap.preferMusic.value = prefs.getBoolean("visual.preferMusic", false)
+         AudioTap.waveform.value = prefs.getBoolean("visual.waveform", false)
++        objectTone.value = prefs.getInt("jocTone", 1).coerceIn(0, 2)
++        objectKemar.value = prefs.getBoolean("jocKemar", false)
+         headphoneSurround.value = prefs.getBoolean("headphoneSurround", true)
+         stereoRoom.value = prefs.getBoolean("stereoRoom", false)
+         frameMeter.value = prefs.getBoolean("frameMeter", false)
+diff --git a/app/src/main/java/com/music/bitchord/playback/audio/DspChain.kt b/app/src/main/java/com/music/bitchord/playback/audio/DspChain.kt
+index 43c04345..f5bb4137 100644
+--- a/app/src/main/java/com/music/bitchord/playback/audio/DspChain.kt
++++ b/app/src/main/java/com/music/bitchord/playback/audio/DspChain.kt
+@@ -39,6 +39,7 @@ class DspChain(
+     val karaoke: KaraokeProcessor = KaraokeProcessor(),
+ ) : FloatAudioProcessor {
+ 
++    var objectHeadphones = false
+     private val center = CenterReduction()
+     private val orbit = MochyOrbit()
+     private val room = MochyRoom()
+@@ -68,10 +69,10 @@ class DspChain(
+         karaoke.process(block)
+         val settings = com.music.bitchord.data.settings.AppSettings
+         center.render(block, currentSampleRate, settings.reduceCenter.value && !settings.karaokeFeature.value)
+-        spatial.process(block)
++        if (!objectHeadphones) spatial.process(block)
+         equalizer.process(block)
+-        orbit.render(block, currentSampleRate, MochySwitches.orbit)
+-        room.render(block, MochySwitches.room)
++        orbit.render(block, currentSampleRate, !objectHeadphones && MochySwitches.orbit)
++        room.render(block, !objectHeadphones && MochySwitches.room)
+         transition.process(block)
+         // The equaliser leaves its overs in place for the stages after it to
+         // see; the loudness stage's limiter is what catches whatever survives.
+@@ -79,7 +80,7 @@ class DspChain(
+         // past full scale; keep the end-of-chain limiter engaged for them too.
+         loudness.holdLimiter = dspNeedsLimiter(
+             equalizerShaping = equalizer.isShaping,
+-            spatialEnabled = spatial.enabled,
++            spatialEnabled = spatial.enabled && !objectHeadphones,
+             transitionFiltering = transition.isFiltering,
+             echoEngaged = transition.isEchoing,
+         )
+diff --git a/app/src/main/java/com/music/bitchord/playback/audio/PrecisionAudioSink.kt b/app/src/main/java/com/music/bitchord/playback/audio/PrecisionAudioSink.kt
+index b66a866b..ac4f1e0a 100644
+--- a/app/src/main/java/com/music/bitchord/playback/audio/PrecisionAudioSink.kt
++++ b/app/src/main/java/com/music/bitchord/playback/audio/PrecisionAudioSink.kt
+@@ -171,6 +171,7 @@ class PrecisionAudioSink(
+         val format = audioSinkConfig.format
+         activeFormat = format
+         objectRoute = format.label?.takeIf { it.startsWith("OpenJOC-") }
++        dspChain.objectHeadphones = objectRoute != null
+         headphones = null
+ 
+         if (shouldActivatePrecision(format)) {
+@@ -328,6 +329,7 @@ class PrecisionAudioSink(
+             !androidx.media3.decoder.ffmpeg.FfmpegAudioDecoder.renderingObjects(objectRoute.orEmpty())
+         ) {
+             objectRoute = null
++            dspChain.objectHeadphones = false
+             AudioOutputStatus.publishDsp(decoderOutputEncoding = "Float32",
+                 dspFormat = "E-AC-3 → stereo", dspAvailable = true)
+         }
+diff --git a/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt b/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt
+index 26e8afe6..af82185e 100644
+--- a/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt
++++ b/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt
+@@ -1150,13 +1150,51 @@ fun SettingsScreen(
+                     SettingsRow(
+                         icon = SfIcons.SurroundSound,
+                         title = "Headphone surround", subtitle =
+-                            (if (com.music.bitchord.RedmiProfile.active) "OpenJOC • 7.1.4 binaural with SADIE II D1, University of York. Reopen the track after changing this. " else "") +
++                            (if (com.music.bitchord.RedmiProfile.active) "OpenJOC • 7.1.4 binaural with SADIE II, University of York. Reopen the track after changing this. " else "") +
+                             "5.1 and 7.1 to stereo • MIT KEMAR by Bill Gardner and Keith Martin, MIT Media Lab, 1994",
+                         trailing = { IosSwitch(checked = active, onCheckedChange = AppSettings::setHeadphoneSurround) },
+                         onClick = { AppSettings.setHeadphoneSurround(!active) },
+                     )
+                 }
+             }
++            if (com.music.bitchord.RedmiProfile.active) {
++                row("Atmos headphone sound", "OpenJOC", "binaural", "headphone", "KEMAR") {
++                    val tone by AppSettings.objectTone.collectAsStateWithLifecycle()
++                    val kemar by AppSettings.objectKemar.collectAsStateWithLifecycle()
++                    val surround by AppSettings.headphoneSurround.collectAsStateWithLifecycle()
++                    val available = surround && !bitPerfectReady
++                    SettingsRow(
++                        icon = SfIcons.GraphicEq,
++                        title = "Atmos headphone sound",
++                        subtitle = when {
++                            !available -> "Enable Headphone surround and turn off bit-perfect output."
++                            !outputStatus.dspFormat.startsWith("OpenJOC") -> "Saved for the next supported 48 kHz object mix."
++                            tone == 0 -> "Original binaural balance with peak protection."
++                            tone == 1 -> "Fuller bass and a clearer center for vocals."
++                            else -> "More space around instruments with bass kept centered."
++                        },
++                    )
++                    SegmentedControl(
++                        options = listOf("Neutral", "Music", "Wide"),
++                        selectedIndex = tone,
++                        onSelect = AppSettings::setObjectTone,
++                        enabled = available,
++                        modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, bottom = 14.dp),
++                    )
++                    SettingsRow(
++                        icon = SfIcons.SurroundSound,
++                        title = "Headphone model",
++                        subtitle = "Try both and choose where voices sound most natural. Reopen the track to apply.",
++                    )
++                    SegmentedControl(
++                        options = listOf("KU100", "KEMAR"),
++                        selectedIndex = if (kemar) 1 else 0,
++                        onSelect = { AppSettings.setObjectKemar(it == 1) },
++                        enabled = available,
++                        modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, bottom = 14.dp),
++                    )
++                }
++            }
+             row("Stereo speakers in headphones", "audio", "binaural HRTF") {
+                 val active by AppSettings.stereoRoom.collectAsStateWithLifecycle()
+                 BypassedByBitPerfect(bitPerfectReady) {

@@ -15,12 +15,14 @@ cp LICENSE THIRD_PARTY_NOTICES.md "$assets/"
 for preset in d1-ku100 d2-kemar; do
     cp "crates/openjoc-hrtf-sadie-ii-$preset/NOTICE" "$assets/$preset-NOTICE"
 done
-cp crates/openjoc-capi/include/openjoc.h "$objects/joc.cpp" "$cpp/"
+cp crates/openjoc-capi/include/openjoc.h "$objects/joc.cpp" "$objects/voicing.h" "$cpp/"
 rustup target add aarch64-linux-android x86_64-linux-android
 export CARGO_BUILD_JOBS=3
 build_capi() {
     cargo rustc --locked --release -p openjoc-capi --lib --crate-type staticlib "$@"
 }
+g++ -O3 -std=c++17 "$objects/voicing_test.cpp" -o test-tone
+./test-tone
 build_capi
 g++ -std=c++17 -O3 -Icrates/openjoc-capi/include "$objects/test.cpp" target/release/libopenjoc_capi.a -ldl -lm -lpthread -o test-joc
 ./test-joc crates/openjoc-capi/tests/fixtures/joc.lifecycle.ec3
