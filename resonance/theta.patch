@@ -1,0 +1,266 @@
+diff --git a/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt b/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt
+index 5bb400dd..084bc987 100644
+--- a/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt
++++ b/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt
+@@ -456,6 +456,16 @@ object AppSettings {
+         AudioTap.waveform.value = value
+         prefs.edit().putBoolean("visual.waveform", value).apply()
+     }
++    val thetaMode = MutableStateFlow(1)
++    val thetaAnyUsb = MutableStateFlow(false)
++    fun setThetaMode(value: Int) {
++        thetaMode.value = value.coerceIn(0, 2)
++        prefs.edit().putInt("thetaMode", thetaMode.value).apply()
++    }
++    fun setThetaAnyUsb(value: Boolean) {
++        thetaAnyUsb.value = value
++        prefs.edit().putBoolean("thetaAnyUsb", value).apply()
++    }
+     val objectTone = MutableStateFlow(1)
+     val objectKemar = MutableStateFlow(false)
+     @JvmStatic fun currentObjectTone(): Int = objectTone.value
+@@ -1376,6 +1386,8 @@ object AppSettings {
+         AudioTap.enabled.value = prefs.getBoolean("visual.enabled", true)
+         AudioTap.preferMusic.value = prefs.getBoolean("visual.preferMusic", false)
+         AudioTap.waveform.value = prefs.getBoolean("visual.waveform", false)
++        thetaMode.value = prefs.getInt("thetaMode", 1).coerceIn(0, 2)
++        thetaAnyUsb.value = prefs.getBoolean("thetaAnyUsb", false)
+         objectTone.value = prefs.getInt("jocTone", 1).coerceIn(0, 2)
+         objectKemar.value = prefs.getBoolean("jocKemar", false)
+         headphoneSurround.value = prefs.getBoolean("headphoneSurround", true)
+diff --git a/app/src/main/java/com/music/bitchord/playback/audio/DspChain.kt b/app/src/main/java/com/music/bitchord/playback/audio/DspChain.kt
+index f5bb4137..9bb269dc 100644
+--- a/app/src/main/java/com/music/bitchord/playback/audio/DspChain.kt
++++ b/app/src/main/java/com/music/bitchord/playback/audio/DspChain.kt
+@@ -39,6 +39,9 @@ class DspChain(
+     val karaoke: KaraokeProcessor = KaraokeProcessor(),
+ ) : FloatAudioProcessor {
+ 
++    private val theta = ThetaProfile()
++    var thetaProcessing = false
++        private set
+     var objectHeadphones = false
+     private val center = CenterReduction()
+     private val orbit = MochyOrbit()
+@@ -46,6 +49,8 @@ class DspChain(
+     private var currentSampleRate: Int = 0
+ 
+     override fun configure(sampleRate: Int, channelCount: Int) {
++        theta.configure(sampleRate)
++        thetaProcessing = false
+         this.currentSampleRate = sampleRate
+         karaoke.configure(sampleRate, channelCount)
+         room.configure(sampleRate)
+@@ -70,6 +75,11 @@ class DspChain(
+         val settings = com.music.bitchord.data.settings.AppSettings
+         center.render(block, currentSampleRate, settings.reduceCenter.value && !settings.karaokeFeature.value)
+         if (!objectHeadphones) spatial.process(block)
++        val output = com.music.bitchord.playback.AudioOutputStatus.current.value
++        thetaProcessing = theta.render(block, settings.thetaMode.value,
++            com.music.bitchord.RedmiProfile.active && ThetaProfile.matches(
++                output.isUsb, output.deviceName, settings.thetaAnyUsb.value),
++            objectHeadphones)
+         equalizer.process(block)
+         orbit.render(block, currentSampleRate, !objectHeadphones && MochySwitches.orbit)
+         room.render(block, !objectHeadphones && MochySwitches.room)
+@@ -79,7 +89,7 @@ class DspChain(
+         // Spatial width, transition filtering and echo can all push the mix
+         // past full scale; keep the end-of-chain limiter engaged for them too.
+         loudness.holdLimiter = dspNeedsLimiter(
+-            equalizerShaping = equalizer.isShaping,
++            equalizerShaping = equalizer.isShaping || thetaProcessing,
+             spatialEnabled = spatial.enabled && !objectHeadphones,
+             transitionFiltering = transition.isFiltering,
+             echoEngaged = transition.isEchoing,
+@@ -90,6 +100,8 @@ class DspChain(
+ 
+     @Suppress("DEPRECATION")
+     override fun flush() {
++        theta.clear()
++        thetaProcessing = false
+         karaoke.flush()
+         room.clear()
+         orbit.clear()
+@@ -100,6 +112,8 @@ class DspChain(
+     }
+ 
+     override fun reset() {
++        theta.clear()
++        thetaProcessing = false
+         karaoke.reset()
+         center.reset()
+         room.clear()
+diff --git a/app/src/main/java/com/music/bitchord/playback/audio/PrecisionAudioSink.kt b/app/src/main/java/com/music/bitchord/playback/audio/PrecisionAudioSink.kt
+index ac4f1e0a..e4183f72 100644
+--- a/app/src/main/java/com/music/bitchord/playback/audio/PrecisionAudioSink.kt
++++ b/app/src/main/java/com/music/bitchord/playback/audio/PrecisionAudioSink.kt
+@@ -446,7 +446,8 @@ class PrecisionAudioSink(
+                 sourceBlock = audioBlock,
+                 encoding = outEncoding,
+                 outputBuffer = outputByteBuffer,
+-                dither = outEncoding == PcmEncoding.PCM_16BIT && inEncoding != PcmEncoding.PCM_16BIT,
++                dither = outEncoding == PcmEncoding.PCM_16BIT &&
++                    (inEncoding != PcmEncoding.PCM_16BIT || dspChain.thetaProcessing),
+             )
+             outputByteBuffer.flip()
+ 
+diff --git a/app/src/main/java/com/music/bitchord/playback/audio/ThetaProfile.kt b/app/src/main/java/com/music/bitchord/playback/audio/ThetaProfile.kt
+new file mode 100644
+index 00000000..0d8f8a31
+--- /dev/null
++++ b/app/src/main/java/com/music/bitchord/playback/audio/ThetaProfile.kt
+@@ -0,0 +1,76 @@
++package com.music.bitchord.playback.audio
++
++import kotlin.math.PI
++import kotlin.math.sin
++import kotlin.math.cos
++
++/** Listening presets, not an inverse measurement of the earphone. */
++internal class ThetaProfile {
++    // Unity-peak bandpass. Parallel sections allow smooth gain changes with fixed poles.
++    private class Band(private val hz: Double, private val q: Double) {
++        private val z1 = DoubleArray(2)
++        private val z2 = DoubleArray(2)
++        private var b = 0.0
++        private var a1 = 0.0
++        private var a2 = 0.0
++        fun configure(rate: Int) {
++            val w = 2 * PI * hz / rate
++            val alpha = sin(w) / (2 * q)
++            b = alpha / (1 + alpha)
++            a1 = -2 * cos(w) / (1 + alpha)
++            a2 = (1 - alpha) / (1 + alpha)
++        }
++        fun clear() { z1.fill(0.0); z2.fill(0.0) }
++        fun take(x: Double, ch: Int): Double {
++            val y = b*x + z1[ch]
++            z1[ch] = z2[ch] - a1*y
++            z2[ch] = -b*x - a2*y
++            return y
++        }
++    }
++    private val bass = Band(100.0, .85)
++    private val body = Band(330.0, .95)
++    private val voice = Band(2350.0, .85)
++    private var step = 0.0
++    private var mix = 0.0
++    private var boost = 0.0
++    fun clear() {
++        bass.clear(); body.clear(); voice.clear()
++        mix = 0.0
++        boost = 0.0
++    }
++    fun configure(rate: Int) {
++        clear()
++        step = if (rate in 22050..384000) 1.0 / (.025 * rate) else 0.0
++        if (step != 0.0) {
++            bass.configure(rate); body.configure(rate); voice.configure(rate)
++        }
++    }
++    fun render(block: AudioBlock, mode: Int, onUsb: Boolean, objects: Boolean): Boolean {
++        if (!onUsb || block.channelCount != 2 || step == 0.0) {
++            if (mix > 0.0) clear()
++            return false
++        }
++        val amount = if (mode == 0) 0.0 else if (objects) .6 else 1.0
++        if (amount == 0.0 && mix == 0.0) return false
++        val targetBass = amount * when (mode) { 0 -> 0.0; 2 -> .41; else -> .22 }
++        val data = block.samples
++        for (i in 0 until block.sampleCount step 2) {
++            mix += (amount - mix).coerceIn(-step, step)
++            boost += (targetBass - boost).coerceIn(-step, step)
++            for (ch in 0..1) {
++                val x = data[i+ch].toDouble()
++                if (!x.isFinite()) { data[i+ch] = 0f; continue }
++                val tone = boost*bass.take(x,ch) + mix*(.09*voice.take(x,ch) - .11*body.take(x,ch))
++                data[i+ch] = (x + tone).toFloat()
++            }
++        }
++        if (mix == 0.0) clear()
++        return true
++    }
++
++    companion object {
++        fun matches(usb: Boolean, name: String, manual: Boolean): Boolean =
++            usb && (manual || name.contains("AB13X", true) || name.contains("Conch Theta", true))
++    }
++}
+diff --git a/app/src/main/java/com/music/bitchord/ui/components/AudioPipelineDialog.kt b/app/src/main/java/com/music/bitchord/ui/components/AudioPipelineDialog.kt
+index c5313d07..8867d829 100644
+--- a/app/src/main/java/com/music/bitchord/ui/components/AudioPipelineDialog.kt
++++ b/app/src/main/java/com/music/bitchord/ui/components/AudioPipelineDialog.kt
+@@ -187,6 +187,11 @@ fun AudioPipelineDialog(
+     val bitPerfect by BitPerfectOutput.status.collectAsStateWithLifecycle()
+ 
+     val eqEnabled by AppSettings.equalizerEnabled.collectAsStateWithLifecycle()
++    val thetaMode by AppSettings.thetaMode.collectAsStateWithLifecycle()
++    val thetaAnyUsb by AppSettings.thetaAnyUsb.collectAsStateWithLifecycle()
++    val directReady by BitPerfectOutput.ready.collectAsStateWithLifecycle()
++    val theta = !directReady && com.music.bitchord.RedmiProfile.active && thetaMode != 0 &&
++        com.music.bitchord.playback.audio.ThetaProfile.matches(outputStatus.isUsb, outputStatus.deviceName, thetaAnyUsb)
+     val eqPreset by AppSettings.equalizerPreset.collectAsStateWithLifecycle()
+     val spatialAudio by AppSettings.spatialAudio.collectAsStateWithLifecycle()
+     val loudnessNormalization by AppSettings.loudnessNormalization.collectAsStateWithLifecycle()
+@@ -404,7 +409,9 @@ fun AudioPipelineDialog(
+             val pcmFormat = outputStatus.dspFormat
+             val dspRate = outputStatus.actualSampleRateHz ?: pcmRateHz
+             val dspRateText = dspRate?.let(::rateText) ?: "—"
+-            val eqPresetText = if (eqEnabled) {
++            val eqPresetText = if (theta) {
++                (if (thetaMode == 2) "Theta C Bass" else "Theta C Balanced") + if (eqEnabled) " + EQ" else ""
++            } else if (eqEnabled) {
+                 eqPreset.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
+             } else {
+                 "Flat"
+@@ -473,7 +480,7 @@ fun AudioPipelineDialog(
+                         outputExact = outputStatus.outputExact,
+                         outputExactDetail = outputStatus.outputExactDetail,
+                         loudnessActive = loudnessNormalization && outputStatus.loudnessGainDb != null,
+-                        eqActive = eqEnabled,
++                        eqActive = eqEnabled || theta,
+                         spatialActive = spatialAudio,
+                         bluetooth = outputStatus.routeKind == AudioRouting.Kind.BLUETOOTH,
+                         bluetoothCodec = outputStatus.bluetoothTelemetry?.codecName,
+diff --git a/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt b/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt
+index af82185e..22293a8c 100644
+--- a/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt
++++ b/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt
+@@ -747,6 +747,37 @@ fun SettingsScreen(
+                     modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, bottom = 14.dp),
+                 )
+             }
++            if (com.music.bitchord.RedmiProfile.active) {
++                row("Conch Theta C", "Portronics", "AB13X", "earphones", "USB") {
++                    val mode by AppSettings.thetaMode.collectAsStateWithLifecycle()
++                    val manual by AppSettings.thetaAnyUsb.collectAsStateWithLifecycle()
++                    val matched = com.music.bitchord.playback.audio.ThetaProfile.matches(
++                        outputStatus.isUsb, outputStatus.deviceName, manual)
++                    SettingsRow(
++                        icon = SfIcons.GraphicEq,
++                        title = "Portronics Conch Theta C",
++                        subtitle = when {
++                            bitPerfectReady -> "Bit-perfect playback bypasses earphone tuning."
++                            !outputStatus.isUsb -> "Connect your Type-C earphones. Speaker and Bluetooth playback stay unchanged."
++                            !matched -> "USB name not recognized. Use the switch below if these are your Conch Theta C."
++                            mode == 0 -> "Earphone tuning off"
++                            else -> outputStatus.deviceName + " • " +
++                                (if (mode == 1) "Balanced bass and vocal presence" else "Extra bass for a loose fit")
++                        },
++                    )
++                    SegmentedControl(
++                        options = listOf("Off", "Balanced", "Bass"),
++                        selectedIndex = mode,
++                        onSelect = AppSettings::setThetaMode,
++                        modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, bottom = 14.dp),
++                    )
++                    SettingsSubRow(
++                        title = "Apply to all USB audio devices",
++                        checked = manual,
++                        onCheckedChange = AppSettings::setThetaAnyUsb,
++                    )
++                }
++            }
+             val preferUsbDacTitle = stringResource(R.string.prefer_usb_dac)
+             row(preferUsbDacTitle, "headphone", "output") {
+                 SettingsSubRow(

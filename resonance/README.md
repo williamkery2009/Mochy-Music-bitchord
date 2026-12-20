@@ -19,6 +19,12 @@ Enable Karaoke in Playback settings and tap the mic in Lyrics. On processed ster
 
 On a phone, check that lowering Vocals quiets centered singing, restoring it brings the original back and skipping turns Karaoke off. Check the next ordinary transition with AutoMix enabled. Compare scrolling and lyric animation after ten minutes of playback to check for heat-related throttling.
 
+### Portronics Conch Theta C
+
+Search Settings for **Conch Theta C** on Redmi 13 5G. Balanced is selected for processed stereo USB audio identified as AB13X or Conch Theta. AB13X is a controller name shared by some other devices. Choose Off for a neutral comparison or Bass for a lighter earbud seal. Only use “Apply to all USB audio devices” if the USB product name is different. The profile bypasses speakers, Bluetooth, multichannel PCM and direct bit-perfect playback.
+
+These are listening preferences, not measured corrections for an individual pair. On a 48 kHz stereo test signal Balanced adds 1.64 dB at 100 Hz and 0.73 dB at 2350 Hz, with a 0.69 dB cut at 330 Hz. Bass gives 2.91 dB at 100 Hz. OpenJOC gets a smaller adjustment so both presets can be used together. The filters work at the source rate before the final limiter. The player dithers the processed signal when converting to 16-bit PCM. There is no upsampling step in the preset. To repeat the isolated tests compile ThetaTest.kt with the patched AudioBlock.kt and ThetaProfile.kt using kotlinc and run its main function.
+
 ### Listening to Atmos mixes with headphones
 
 On Redmi 13 5G, connect stereo headphones, disable bit-perfect output and enable both Dolby Atmos and Headphone surround. Reopen the track. The Atmos preference requests a mix when the source provides one. Check the audio pipeline for **OpenJOC · 7.1.4 → binaural**. This appears after object decoding produces audio. A source badge alone says nothing about the output.
@@ -35,7 +41,7 @@ OpenJOC uses Apache 2.0. Copyright University of York for SADIE II. The APK incl
 
 ### Building this branch
 
-Run `bash resonance/build.sh` from the repository root with JDK 17, Android SDK, NDK, CMake, NASM, readelf and stable Rust 1.89+ with rustup. The root Android project builds Mochy separately. The Resonance script checks out official BitChord at `7fea3d11b6e76d142ff78ce36fd24034c820cac0`, applies `official-1.11.1.patch` followed by `redmi.patch` `objects.patch`, `playback-fix.patch`, `connect-isolation.patch` and `voicing.patch`, builds OpenJOC, copies the spatial renderer, builds the emulator decoder and assembles the Android release under `build/out`. Earlier patches below are historical. Do not apply them again.
+Run `bash resonance/build.sh` from the repository root with JDK 17, Android SDK, NDK, CMake, NASM, readelf and stable Rust 1.89+ with rustup. The root Android project builds Mochy separately. The Resonance script checks out official BitChord at `7fea3d11b6e76d142ff78ce36fd24034c820cac0`, applies `official-1.11.1.patch` followed by `redmi.patch` `objects.patch`, `playback-fix.patch`, `connect-isolation.patch` `voicing.patch` and `theta.patch`, builds OpenJOC, copies the spatial renderer, builds the emulator decoder and assembles the Android release under `build/out`. Earlier patches below are historical. Do not apply them again.
 
 The package remains `app.williamkery.resonance.prism`. CI uses temporary debug signing keys. If Android reports a signature mismatch, back up your library before uninstalling. An uninstall clears local history and preferences.
 
