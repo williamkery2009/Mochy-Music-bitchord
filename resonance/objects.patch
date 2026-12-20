@@ -1,0 +1,403 @@
+diff --git a/app/src/main/cpp/CMakeLists.txt b/app/src/main/cpp/CMakeLists.txt
+index d64f92b6..857763b9 100644
+--- a/app/src/main/cpp/CMakeLists.txt
++++ b/app/src/main/cpp/CMakeLists.txt
+@@ -158,3 +158,12 @@ endif()
+ add_library(resonance SHARED resonance.cpp headphones.cpp)
+ target_compile_options(resonance PRIVATE -O3 -fvisibility=hidden)
+ target_link_options(resonance PRIVATE "-Wl,-z,max-page-size=16384")
++target_compile_features(resonance PRIVATE cxx_std_17)
++if(ANDROID_ABI STREQUAL "arm64-v8a" OR ANDROID_ABI STREQUAL "x86_64")
++    add_library(resonance_joc SHARED joc.cpp)
++    target_compile_features(resonance_joc PRIVATE cxx_std_17)
++    target_compile_options(resonance_joc PRIVATE -O3 -fvisibility=hidden)
++    target_link_options(resonance_joc PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,--exclude-libs,ALL")
++    target_link_libraries(resonance_joc PRIVATE
++        "${CMAKE_CURRENT_SOURCE_DIR}/${ANDROID_ABI}/libopenjoc_capi.a" log android dl m)
++endif()
+diff --git a/app/src/main/java/androidx/media3/decoder/ffmpeg/DrainingDecoder.java b/app/src/main/java/androidx/media3/decoder/ffmpeg/DrainingDecoder.java
+new file mode 100644
+index 00000000..ef45fd90
+--- /dev/null
++++ b/app/src/main/java/androidx/media3/decoder/ffmpeg/DrainingDecoder.java
+@@ -0,0 +1,52 @@
++package androidx.media3.decoder.ffmpeg;
++
++import androidx.annotation.Nullable;
++import androidx.media3.common.util.UnstableApi;
++import androidx.media3.decoder.Decoder;
++import androidx.media3.decoder.DecoderInputBuffer;
++import androidx.media3.decoder.SimpleDecoderOutputBuffer;
++import java.util.concurrent.Executor;
++
++/** SimpleDecoder consumes EOS itself, so hand the last delayed object samples to the sink first. */
++@UnstableApi
++public final class DrainingDecoder implements
++    Decoder<DecoderInputBuffer, SimpleDecoderOutputBuffer, FfmpegDecoderException> {
++  final FfmpegAudioDecoder inner;
++  @Nullable private SimpleDecoderOutputBuffer end;
++  private boolean queued;
++
++  DrainingDecoder(FfmpegAudioDecoder inner) { this.inner = inner; }
++  @Override public String getName() { return inner.getName(); }
++  @Override public void setCallback(Callback cb, Executor executor) { inner.setCallback(cb, executor); }
++  @Override public void setOutputStartTimeUs(long us) { inner.setOutputStartTimeUs(us); }
++  @Override @Nullable public DecoderInputBuffer dequeueInputBuffer() throws FfmpegDecoderException {
++    return inner.dequeueInputBuffer();
++  }
++  @Override public void queueInputBuffer(DecoderInputBuffer input) throws FfmpegDecoderException {
++    if (!input.isEndOfStream()) queued = true;
++    inner.queueInputBuffer(input);
++  }
++  @Override @Nullable public SimpleDecoderOutputBuffer dequeueOutputBuffer() throws FfmpegDecoderException {
++    if (end != null) {
++      SimpleDecoderOutputBuffer eos = end;
++      end = null;
++      return eos;
++    }
++    SimpleDecoderOutputBuffer next = inner.dequeueOutputBuffer();
++    if (queued && next != null && next.isEndOfStream()) {
++      SimpleDecoderOutputBuffer tail = inner.finishObjects();
++      if (tail != null && !tail.shouldBeSkipped) {
++        end = next;
++        return tail;
++      }
++    }
++    return next;
++  }
++  private void clearEnd() {
++    if (end != null) end.release();
++    end = null;
++    queued = false;
++  }
++  @Override public void flush() { clearEnd(); inner.flush(); }
++  @Override public void release() { clearEnd(); inner.release(); }
++}
+diff --git a/app/src/main/java/androidx/media3/decoder/ffmpeg/FfmpegAudioDecoder.java b/app/src/main/java/androidx/media3/decoder/ffmpeg/FfmpegAudioDecoder.java
+index 84f82ed1..d061407c 100644
+--- a/app/src/main/java/androidx/media3/decoder/ffmpeg/FfmpegAudioDecoder.java
++++ b/app/src/main/java/androidx/media3/decoder/ffmpeg/FfmpegAudioDecoder.java
+@@ -59,6 +59,48 @@ public final class FfmpegAudioDecoder
+ 
+   private long nativeContext; // May be reassigned on resetting the codec.
+   private boolean hasOutputFormat;
++  private static native long jocCreate();
++  private static native int jocProcess(long handle, @Nullable ByteBuffer input, int size, ByteBuffer output);
++  private static native void jocClose(long handle);
++  private boolean tryObjects;
++  private long session;
++  private boolean stereoLocked;
++  private long originUs;
++  private long emitted;
++  private long accepted;
++  private final String route = "OpenJOC-" + System.identityHashCode(this);
++  private static final java.util.Set<String> live =
++      java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<String, Boolean>());
++
++  public static boolean renderingObjects(String label) { return live.contains(label); }
++  @Nullable String routeLabel() { return stereoLocked ? route : null; }
++
++  private void closeObjects() {
++    if (session != 0) jocClose(session);
++    session = 0;
++    live.remove(route);
++    emitted = accepted = 0;
++  }
++
++  private void present(SimpleDecoderOutputBuffer buffer, ByteBuffer data, int bytes) {
++    buffer.timeUs = originUs + emitted * 1000000L / 48000L;
++    data.position(0);
++    data.limit(bytes);
++    emitted += bytes / 8;
++    buffer.shouldBeSkipped = bytes == 0 || !isAtLeastOutputStartTimeUs(buffer.timeUs);
++  }
++
++  // Called only once the worker has queued EOS. Limit padding to the track duration.
++  @Nullable SimpleDecoderOutputBuffer finishObjects() {
++    if (session == 0 || accepted <= emitted) return null;
++    SimpleDecoderOutputBuffer tail = new SimpleDecoderOutputBuffer(unused -> {});
++    ByteBuffer data = tail.init(0, 131072);
++    int bytes = (int) Math.min(jocProcess(session, null, 0, data), (accepted - emitted) * 8);
++    if (bytes <= 0) return null;
++    present(tail, data, bytes);
++    return tail;
++  }
++
+   private volatile int channelCount;
+   private volatile int sampleRate;
+ 
+@@ -84,6 +126,9 @@ public final class FfmpegAudioDecoder
+     if (nativeContext == 0) {
+       throw new FfmpegDecoderException("Initialization failed.");
+     }
++    tryObjects = "eac3".equals(codecName) && outputFloat &&
++        (format.sampleRate == 48000 || format.sampleRate == Format.NO_VALUE) &&
++        com.music.bitchord.data.sources.DeviceCodecs.useObjectHeadphones();
+     setInitialInputBufferSize(initialInputBufferSize);
+   }
+ 
+@@ -114,6 +159,7 @@ public final class FfmpegAudioDecoder
+   protected FfmpegDecoderException decode(
+       DecoderInputBuffer inputBuffer, SimpleDecoderOutputBuffer outputBuffer, boolean reset) {
+     if (reset) {
++      if (session != 0) closeObjects();
+       nativeContext = ffmpegReset(nativeContext, extraData);
+       if (nativeContext == 0) {
+         return new FfmpegDecoderException("Error resetting (see logcat).");
+@@ -122,6 +168,36 @@ public final class FfmpegAudioDecoder
+     ByteBuffer inputData = Util.castNonNull(inputBuffer.data);
+     int inputSize = inputData.limit();
+     ByteBuffer outputData = outputBuffer.init(inputBuffer.timeUs, outputBufferSize);
++    if (tryObjects) {
++      try {
++        if (session == 0) {
++          System.loadLibrary("resonance_joc");
++          session = jocCreate();
++          originUs = inputBuffer.timeUs;
++        }
++        int bytes = session == 0 ? -1 : jocProcess(session, inputData, inputSize, outputData);
++        if (bytes >= 0) {
++          accepted += 1536;
++          if (!stereoLocked) {
++            stereoLocked = true;
++            channelCount = 2;
++            sampleRate = 48000;
++            hasOutputFormat = true;
++          }
++          if (bytes > 0 && emitted == 0) {
++            live.add(route);
++            if ("x86_64".equals(android.os.Build.SUPPORTED_ABIS[0]))
++              System.out.println("ResonanceJOC 7.1.4 binaural PCM bytes=" + bytes);
++          }
++          present(outputBuffer, outputData, bytes);
++          return null;
++        }
++      } catch (LinkageError unavailable) {
++        // The APK may only contain the core decoder on this ABI.
++      }
++      closeObjects();
++      tryObjects = false;
++    }
+     int result =
+         ffmpegDecode(
+             nativeContext, inputData, inputSize, outputBuffer, outputData, outputBufferSize);
+@@ -154,6 +230,28 @@ public final class FfmpegAudioDecoder
+     // Get a new reference to the output ByteBuffer in case the native decode method reallocated the
+     // buffer to grow its size.
+     outputData = checkNotNull(outputBuffer.data);
++    // Once the sink is stereo a corrupt or incompatible later packet must not
++    // send six interleaved channels into it. Fold the compatibility mix down.
++    if (stereoLocked) {
++      int channels = ffmpegGetChannelCount(nativeContext);
++      if ((channels != 2 && channels != 6 && channels != 8) || ffmpegGetSampleRate(nativeContext) != 48000)
++        return new FfmpegDecoderException("Unsupported fallback layout");
++      if (channels > 2) {
++        outputData.order(java.nio.ByteOrder.nativeOrder());
++        int frames = result / (channels * 4);
++        for (int i = 0; i < frames; i++) {
++          int base = i * channels * 4;
++          float center = 0.7071f * outputData.getFloat(base + 8);
++          for (int side = 0; side < 2; side++) {
++            int pos = base + 4 * side;
++            float mix = outputData.getFloat(pos) + center + 0.7071f * outputData.getFloat(pos + 16);
++            if (channels == 8) mix += 0.5f * outputData.getFloat(pos + 24);
++            outputData.putFloat(i * 8 + 4 * side, Math.max(-1f, Math.min(1f, mix * 0.68f)));
++          }
++        }
++        result = frames * 8;
++      }
++    }
+     outputData.position(0);
+     outputData.limit(result);
+     return null;
+@@ -170,6 +268,7 @@ public final class FfmpegAudioDecoder
+   @Override
+   public void release() {
+     super.release();
++    closeObjects();
+     ffmpegRelease(nativeContext);
+     nativeContext = 0;
+   }
+diff --git a/app/src/main/java/androidx/media3/decoder/ffmpeg/FfmpegAudioRenderer.java b/app/src/main/java/androidx/media3/decoder/ffmpeg/FfmpegAudioRenderer.java
+index edc5bc64..3e786f0a 100644
+--- a/app/src/main/java/androidx/media3/decoder/ffmpeg/FfmpegAudioRenderer.java
++++ b/app/src/main/java/androidx/media3/decoder/ffmpeg/FfmpegAudioRenderer.java
+@@ -44,7 +44,7 @@ import androidx.media3.exoplayer.audio.DefaultAudioSink;
+ 
+ /** Decodes and renders audio using FFmpeg. */
+ @UnstableApi
+-public final class FfmpegAudioRenderer extends DecoderAudioRenderer<FfmpegAudioDecoder> {
++public final class FfmpegAudioRenderer extends DecoderAudioRenderer<DrainingDecoder> {
+ 
+   private static final String TAG = "FfmpegAudioRenderer";
+ 
+@@ -156,7 +156,7 @@ public final class FfmpegAudioRenderer extends DecoderAudioRenderer<FfmpegAudioD
+   }
+ 
+   @Override
+-  protected FfmpegAudioDecoder createDecoder(Format format, @Nullable CryptoConfig cryptoConfig)
++  protected DrainingDecoder createDecoder(Format format, @Nullable CryptoConfig cryptoConfig)
+       throws FfmpegDecoderException {
+     TraceUtil.beginSection("createFfmpegAudioDecoder");
+     int initialInputBufferSize =
+@@ -165,14 +165,16 @@ public final class FfmpegAudioRenderer extends DecoderAudioRenderer<FfmpegAudioD
+         new FfmpegAudioDecoder(
+             format, NUM_BUFFERS, NUM_BUFFERS, initialInputBufferSize, shouldOutputFloat(format));
+     TraceUtil.endSection();
+-    return decoder;
++    return new DrainingDecoder(decoder);
+   }
+ 
+   @Override
+-  protected Format getOutputFormat(FfmpegAudioDecoder decoder) {
++  protected Format getOutputFormat(DrainingDecoder wrapper) {
++    FfmpegAudioDecoder decoder = wrapper.inner;
+     checkNotNull(decoder);
+     return new Format.Builder()
+         .setSampleMimeType(MimeTypes.AUDIO_RAW)
++        .setLabel(decoder.routeLabel())
+         .setChannelCount(decoder.getChannelCount())
+         .setSampleRate(decoder.getSampleRate())
+         .setPcmEncoding(decoder.getEncoding())
+@@ -189,6 +191,9 @@ public final class FfmpegAudioRenderer extends DecoderAudioRenderer<FfmpegAudioD
+   }
+ 
+   private boolean shouldOutputFloat(Format inputFormat) {
++    if ((MimeTypes.AUDIO_E_AC3.equals(inputFormat.sampleMimeType)
++        || MimeTypes.AUDIO_E_AC3_JOC.equals(inputFormat.sampleMimeType))
++        && com.music.bitchord.data.sources.DeviceCodecs.useObjectHeadphones()) return true;
+     if (!sinkSupportsFormat(inputFormat, C.ENCODING_PCM_16BIT)) {
+       // We have no choice because the sink doesn't support 16-bit integer PCM.
+       return true;
+diff --git a/app/src/main/java/com/music/bitchord/data/sources/DeviceCodecs.kt b/app/src/main/java/com/music/bitchord/data/sources/DeviceCodecs.kt
+index ebdd1b47..88dbb8d9 100644
+--- a/app/src/main/java/com/music/bitchord/data/sources/DeviceCodecs.kt
++++ b/app/src/main/java/com/music/bitchord/data/sources/DeviceCodecs.kt
+@@ -41,6 +41,12 @@ object DeviceCodecs {
+             FfmpegLibrary.supportsFormat("audio/eac3-joc")
+     }.getOrDefault(false)
+ 
++    @JvmStatic
++    fun useObjectHeadphones(): Boolean =
++        (com.music.bitchord.RedmiProfile.active || android.os.Build.SUPPORTED_ABIS.firstOrNull() == "x86_64") &&
++            AppSettings.headphoneSurround.value &&
++            !BitPerfectOutput.ready.value && softwareCore()
++
+     val playsDolbyAtmos: Boolean get() = forced ?: (path != Path.NONE)
+ 
+     /**
+diff --git a/app/src/main/java/com/music/bitchord/playback/PlaybackService.kt b/app/src/main/java/com/music/bitchord/playback/PlaybackService.kt
+index 916b4853..75484834 100644
+--- a/app/src/main/java/com/music/bitchord/playback/PlaybackService.kt
++++ b/app/src/main/java/com/music/bitchord/playback/PlaybackService.kt
+@@ -12354,7 +12354,12 @@ private open class FfmpegFallbackRenderersFactory(context: Context) : DefaultRen
+  */
+ private fun withoutUnreliablePlatformDecoders(selector: MediaCodecSelector) =
+     MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
+-        if (mimeType == MimeTypes.AUDIO_ALAC && ffmpegDecodesAlac) {
++        if (!requiresSecureDecoder && !requiresTunnelingDecoder &&
++            (mimeType == MimeTypes.AUDIO_E_AC3 || mimeType == MimeTypes.AUDIO_E_AC3_JOC) &&
++            com.music.bitchord.data.sources.DeviceCodecs.useObjectHeadphones()
++        ) {
++            emptyList()
++        } else if (mimeType == MimeTypes.AUDIO_ALAC && ffmpegDecodesAlac) {
+             emptyList()
+         } else {
+             selector.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder)
+diff --git a/app/src/main/java/com/music/bitchord/playback/audio/PrecisionAudioSink.kt b/app/src/main/java/com/music/bitchord/playback/audio/PrecisionAudioSink.kt
+index 6f398caf..b66a866b 100644
+--- a/app/src/main/java/com/music/bitchord/playback/audio/PrecisionAudioSink.kt
++++ b/app/src/main/java/com/music/bitchord/playback/audio/PrecisionAudioSink.kt
+@@ -98,6 +98,7 @@ class PrecisionAudioSink(
+ 
+     /** Sample rate of the configured format, for timestamping split sub-blocks. */
+     private var configuredSampleRate: Int = 0
++    private var objectRoute: String? = null
+     private var headphones: Headphones? = null
+ 
+     private var audioBlock: AudioBlock = AudioBlock(
+@@ -169,6 +170,7 @@ class PrecisionAudioSink(
+     override fun configure(audioSinkConfig: AudioSink.AudioSinkConfig) {
+         val format = audioSinkConfig.format
+         activeFormat = format
++        objectRoute = format.label?.takeIf { it.startsWith("OpenJOC-") }
+         headphones = null
+ 
+         if (shouldActivatePrecision(format)) {
+@@ -176,7 +178,7 @@ class PrecisionAudioSink(
+             if (encoding != null) {
+                 val sampleRate = format.sampleRate
+                 val mapping = audioSinkConfig.outputChannelMapping
+-                val spatialize = Headphones.supports(format.channelCount, sampleRate) &&
++                val spatialize = format.label?.startsWith("OpenJOC-") != true && Headphones.supports(format.channelCount, sampleRate) &&
+                     (mapping == null || (mapping.length() == format.channelCount && (0 until mapping.length()).all { mapping[it] == it }))
+                 if (spatialize) headphones = Headphones(format.channelCount, sampleRate, DEFAULT_CAPACITY_FRAMES)
+                 val rendered = if (spatialize) format.buildUpon().setChannelCount(2).build() else format
+@@ -322,6 +324,13 @@ class PrecisionAudioSink(
+             encodedAccessUnitCount,
+         )
+ 
++        if (objectRoute != null && isAudible() &&
++            !androidx.media3.decoder.ffmpeg.FfmpegAudioDecoder.renderingObjects(objectRoute.orEmpty())
++        ) {
++            objectRoute = null
++            AudioOutputStatus.publishDsp(decoderOutputEncoding = "Float32",
++                dspFormat = "E-AC-3 → stereo", dspAvailable = true)
++        }
+         val sourceBlock = headphones?.input ?: audioBlock
+         val channelCount = sourceBlock.channelCount
+         val bytesPerFrame = inEncoding.bytesPerFrame(channelCount)
+@@ -930,11 +939,16 @@ class PrecisionAudioSink(
+ 
+     private fun publishTelemetry(inEncoding: PcmEncoding, outEncoding: PcmEncoding) {
+         if (!isAudible()) return
+-        if (headphones != null) AudioOutputStatus.publishOutputExactness(exact = false, detail = "Headphone rendering")
++        val objects = activeFormat?.label?.startsWith("OpenJOC-") == true
++        if (objects) AudioOutputStatus.publishOutputExactness(exact = false, detail = "Binaural headphones")
++        else if (headphones != null) AudioOutputStatus.publishOutputExactness(exact = false, detail = "Headphone rendering")
+         else publishOutputExactness(inEncoding, outEncoding)
+         AudioOutputStatus.publishDsp(
+             decoderOutputEncoding = encodingLabel(mapFromPcmEncoding(inEncoding)),
+-            dspFormat = if (headphones != null) "HRTF → stereo" else "Float32",
++            dspFormat = if (objects) {
++                if (androidx.media3.decoder.ffmpeg.FfmpegAudioDecoder.renderingObjects(activeFormat?.label.orEmpty()))
++                    "OpenJOC · 7.1.4 → binaural" else "E-AC-3 → stereo"
++            } else if (headphones != null) "HRTF → stereo" else "Float32",
+             dspAvailable = true,
+         )
+     }
+diff --git a/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt b/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt
+index 84b9e880..26e8afe6 100644
+--- a/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt
++++ b/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt
+@@ -595,7 +595,9 @@ fun SettingsScreen(
+                 //
+                 val dolbyAtmosTitle = stringResource(R.string.dolby_atmos)
+                 row(dolbyAtmosTitle, "surround", "e-ac-3", "JOC", "Dolby") {
+-                    val mode = when (DeviceCodecs.path) {
++                    val mode = if (DeviceCodecs.useObjectHeadphones()) {
++                        "OpenJOC renders supported 48 kHz Atmos objects for headphones. Other mixes use the compatibility decoder."
++                    } else when (DeviceCodecs.path) {
+                         DeviceCodecs.Path.JOC -> "Android reports JOC support. Atmos rendering depends on the track and output."
+                         DeviceCodecs.Path.CORE -> "Android can decode the E-AC-3 surround mix. Height objects are not confirmed."
+                         DeviceCodecs.Path.SOFTWARE -> "Software playback of the E-AC-3 mix, without Atmos height objects. Stereo outputs may downmix."
+@@ -638,6 +640,8 @@ fun SettingsScreen(
+                             icon = SfIcons.GraphicEq,
+                             title = if (joc) "Now playing · Atmos source" else "Now playing · Dolby Digital Plus",
+                             subtitle = when {
++                                outputStatus.dspFormat.startsWith("OpenJOC") -> outputStatus.dspFormat
++                                outputStatus.dspFormat == "E-AC-3 → stereo" -> "Compatibility mix · stereo"
+                                 decoder == null -> "Waiting for decoder details"
+                                 decoder.contains("ffmpeg", ignoreCase = true) -> "FFmpeg · E-AC-3 core only"
+                                 else -> "Android decoder · " + decoder
+@@ -1145,7 +1149,9 @@ fun SettingsScreen(
+                 BypassedByBitPerfect(bitPerfectReady) {
+                     SettingsRow(
+                         icon = SfIcons.SurroundSound,
+-                        title = "Headphone surround", subtitle = "5.1 and 7.1 to stereo • MIT KEMAR by Bill Gardner and Keith Martin, MIT Media Lab, 1994",
++                        title = "Headphone surround", subtitle =
++                            (if (com.music.bitchord.RedmiProfile.active) "OpenJOC • 7.1.4 binaural with SADIE II D1, University of York. Reopen the track after changing this. " else "") +
++                            "5.1 and 7.1 to stereo • MIT KEMAR by Bill Gardner and Keith Martin, MIT Media Lab, 1994",
+                         trailing = { IosSwitch(checked = active, onCheckedChange = AppSettings::setHeadphoneSurround) },
+                         onClick = { AppSettings.setHeadphoneSurround(!active) },
+                     )

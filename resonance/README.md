@@ -9,7 +9,7 @@
 - **Discovery** skips generic regional shelves and country-based genre preferences. You can still open a category yourself. Provider radios may suggest any language. Private local file paths are excluded from radio seeds. Online recommendations need a connection and enough listening history.
 - **Karaoke** can try stem separation on more 64-bit phones. The fixed eight-core check is removed. Phones below the previous memory cutoff can qualify with 1.5 GB of available memory above Android’s low-memory threshold at startup. The official speed test still turns off separation if the phone falls behind.
 - **Stereo vocal reduction** in Playback settings runs without a model. It attenuates the center of stereo audio by up to about 12 dB and preserves the side signal. Centered instruments may also become quieter. Turn off Karaoke and use processed playback for this effect. Mono, multichannel and direct bit-perfect paths bypass it.
-- **Output limits** still apply. A software E-AC-3 decode can play the channel bed. It cannot create Atmos height objects. True bit-perfect output, DAC controls, display rates and hardware-specific Android APIs depend on the phone and connected device. Account and provider requirements remain in effect.
+- **Output limits** still apply. The standard FFmpeg E-AC-3 decoder plays the channel bed. The separate OpenJOC path below handles compatible object streams. True bit-perfect output, DAC controls, display rates and hardware-specific Android APIs depend on the phone and connected device. Account and provider requirements remain in effect.
 
 ### Redmi 13 5G
 
@@ -19,9 +19,19 @@ Enable Karaoke in Playback settings and tap the mic in Lyrics. On processed ster
 
 On a phone, check that lowering Vocals quiets centered singing, restoring it brings the original back and skipping turns Karaoke off. Check the next ordinary transition with AutoMix enabled. Compare scrolling and lyric animation after ten minutes of playback to check for heat-related throttling.
 
+### Listening to Atmos mixes with headphones
+
+On Redmi 13 5G, connect stereo headphones, disable bit-perfect output and enable both Dolby Atmos and Headphone surround. Reopen the track. The Atmos preference requests a mix when the source provides one. Check the audio pipeline for **OpenJOC · 7.1.4 → binaural**. This appears after object decoding produces audio. A source badge alone says nothing about the output.
+
+[OpenJOC 0.22.1](https://github.com/chyinan/OpenJOC/tree/b7f807fc77f077056a71da1979e5166de289874c) processes compatible unencrypted 48 kHz E-AC-3 JOC access units. It reconstructs object signals and applies their metadata in a virtual 7.1.4 layout. University of York SADIE II D1 KU100 measurements turn that scene into two headphone channels. This independent renderer has no Dolby certification. TrueHD, AC-4, protected streams and stereo upmixing are outside this path. Incompatible packets fall back to the channel mix. A seek resets the object session. A failed packet can cause a brief discontinuity.
+
+The standard 5.1/7.1 renderer now applies the same gain as the stereo renderer to matching front channels. The object renderer adds 3 dB with stereo-linked peak protection. Start at a low listening volume. Different masters can still vary in loudness.
+
+OpenJOC uses Apache 2.0. Copyright University of York for SADIE II. The APK includes the upstream license, data notices and attributions in assets/openjoc. A host test checks the 128-packet synthetic fixture and malformed input. The Android emulator also exercises this path on x86_64.
+
 ### Building this branch
 
-Run `bash resonance/build.sh` from the repository root with JDK 17, Android SDK, NDK, CMake, NASM and readelf. The root Android project builds Mochy separately. The Resonance script checks out official BitChord at `7fea3d11b6e76d142ff78ce36fd24034c820cac0`, applies `official-1.11.1.patch` followed by `redmi.patch`, copies the spatial renderer, builds the emulator decoder and assembles the Android release under `build/out`. Earlier patches below are historical. Do not apply them again.
+Run `bash resonance/build.sh` from the repository root with JDK 17, Android SDK, NDK, CMake, NASM, readelf and stable Rust 1.89+ with rustup. The root Android project builds Mochy separately. The Resonance script checks out official BitChord at `7fea3d11b6e76d142ff78ce36fd24034c820cac0`, applies `official-1.11.1.patch` followed by `redmi.patch` and `objects.patch`, builds OpenJOC, copies the spatial renderer, builds the emulator decoder and assembles the Android release under `build/out`. Earlier patches below are historical. Do not apply them again.
 
 The package remains `app.williamkery.resonance.prism`. CI uses temporary debug signing keys. If Android reports a signature mismatch, back up your library before uninstalling. An uninstall clears local history and preferences.
 

@@ -23,6 +23,18 @@ int main() {
             assert(l>0 && r>0);
             if(c!=2 && c!=3) assert(c%2 ? r>l : l>r);
         }
+        if (ch>2) {
+            std::vector<float> pair(2*n), ref(2*n);
+            float history[1024]{};
+            for(int i=0;i<n;++i) {
+                pair[2*i]=x[i*ch]=.12f*std::sin(i*.068f);
+                pair[2*i+1]=x[i*ch+1]=.16f*std::cos(i*.11f);
+            }
+            binaural(pair.data(),ref.data(),n,2,rate,history);
+            binaural(x.data(),y.data(),n,ch,rate,h);
+            for(int i=0;i<2*n;++i) assert(std::abs(y[i]-ref[i])<1e-6f);
+            std::fill_n(h,1024,0.f);
+        }
         for(auto &v:x) v=std::uniform_real_distribution<float>(-1,1)(gen);
         binaural(x.data(),y.data(),n,ch,rate,h);
         std::fill_n(h,1024,0.f);

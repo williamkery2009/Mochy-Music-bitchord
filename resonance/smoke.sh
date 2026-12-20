@@ -97,6 +97,21 @@ adb logcat -d -s System.out:I >proof/$1/core-renderer.txt
 grep -q "state=PLAYING" proof/$1/core-session.txt
 grep -F "ResonanceHRTF channels=6 rate=48000" proof/$1/core-renderer.txt
 adb shell dumpsys gfxinfo "$app" framestats >proof/$1/timing.txt
+# Synthetic, publicly redistributable object metadata and E-AC-3 packets.
+curl --retry 3 -fsSL https://raw.githubusercontent.com/chyinan/OpenJOC/b7f807fc77f077056a71da1979e5166de289874c/crates/openjoc-capi/tests/fixtures/joc.lifecycle.ec3 -o /tmp/joc.ec3
+echo "b860509a1613134931e1e39b9d2b6d4d31687b1a6586d8e2bcf5fe99e7da14f8  /tmp/joc.ec3" | sha256sum -c -
+for n in {1..8}; do cat /tmp/joc.ec3; done >/tmp/Objects.ec3
+adb push /tmp/Objects.ec3 /sdcard/Android/media/$app/Objects.ec3
+adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Android/media/$app/Objects.ec3
+sleep 3
+adb logcat -c
+adb shell am start -a android.intent.action.VIEW -d file:///sdcard/Android/media/$app/Objects.ec3 -t audio/eac3 -p "$app"
+sleep 10
+adb shell dumpsys media_session >proof/$1/joc-session.txt
+adb logcat -d >proof/$1/joc.txt
+grep -F "ResonanceJOC 7.1.4 binaural PCM" proof/$1/joc.txt
+grep -q "state=PLAYING" proof/$1/joc-session.txt
+adb shell pidof "$app"
 adb shell am start -a android.settings.APPLICATION_DETAILS_SETTINGS -d package:"$app"
 sleep 4
 adb exec-out screencap -p >proof/$1/icon.png

@@ -49,10 +49,14 @@ static void binaural(const float* in, float* out, int frames, int channels, int 
                 }
             }
         }
-        float gain=channels==2 ? .68f : .38f;
+        // Equal reference level for the front pair across stereo and surround.
+        // The previous 0.38 multichannel gain imposed an extra 5.05 dB cut.
+        constexpr float gain=.68f;
         for(int i=0;i<n;++i) {
-            out[2*(start+i)]=limitPeak(gain*left[i]);
-            out[2*(start+i)+1]=limitPeak(gain*right[i]);
+            const float peak=gain*std::max(std::abs(left[i]),std::abs(right[i]));
+            const float linked=peak>.9f ? gain*limitPeak(peak)/peak : gain;
+            out[2*(start+i)]=std::clamp(linked*left[i],-1.f,1.f);
+            out[2*(start+i)+1]=std::clamp(linked*right[i],-1.f,1.f);
         }
     }
 }
