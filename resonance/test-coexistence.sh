@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+set -euo pipefail
+a=app.williamkery.resonance.prism
+b=com.music.bitchord
+proof=coexistence-proof
+mkdir -p "$proof"
+capture() {
+  adb logcat -b crash -d >"$proof/crashes.txt" || :
+  adb logcat -d -s ActivityManager ActivityTaskManager AndroidRuntime MediaFocusControl >"$proof/system.txt" || :
+  for pkg in "$a" "$b"; do
+    adb shell dumpsys activity exit-info "$pkg" >"$proof/$pkg-exits.txt" || :
+  done
+}
+trap capture EXIT
+adb shell wm size 720x1600
+adb shell wm density 320
+adb install Resonance-universal.apk
+adb install BitChord.apk
+adb logcat -c
+adb shell settings put secure show_ime_with_hard_keyboard 1
+adb push /tmp/Switching.wav /sdcard/Music/Switching.wav
+adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Music/Switching.wav
+for pkg in "$a" "$b"; do
+  adb shell pm grant "$pkg" android.permission.READ_MEDIA_AUDIO
+  adb shell pm grant "$pkg" android.permission.POST_NOTIFICATIONS
+  adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1
+  sleep 12
+  adb shell input tap 320 1160
+  sleep 2
+  adb shell input text Listener
+  adb shell input keyevent 66
+  sleep 4
+  adb shell input tap 355 1456
+  sleep 7
+  adb exec-out screencap -p >"$proof/$pkg-ready.png"
+done
+adb shell settings put secure show_ime_with_hard_keyboard 0
+pid() { adb shell pidof -s "$1" | tr -d '\r'; }
+play() {
+  local pkg=$1 test=$2
+  adb shell am start -W -a android.intent.action.VIEW -d file:///sdcard/Music/Switching.wav -t audio/wav -p "$pkg"
+  for _ in {1..10}; do
+    sleep 2
+    adb shell dumpsys media_session >"$proof/$test-sessions.txt"
+    if awk -v pkg="$pkg" '
+      /package=/ { relevant=index($0,"package=" pkg)>0 }
+      relevant && /state=PLAYING/ { found=1 }
+      END { exit !found }
+    ' "$proof/$test-sessions.txt"; then
+      adb exec-out screencap -p >"$proof/$test.png"
+      return
+    fi
+  done
+  echo "Playback not confirmed for $pkg"; return 1
+}
+play "$a" resonance-first
+pa=$(pid "$a")
+pb=$(pid "$b")
+test -n "$pa" && test -n "$pb"
+play "$b" bitChord-takeover
+test "$(pid "$a")" = "$pa"
+play "$a" resonance-takeover
+test "$(pid "$b")" = "$pb"
+play "$b" bitChord-repeat
+test "$(pid "$a")" = "$pa"
+test "$(pid "$b")" = "$pb"
+adb logcat -b crash -d >"$proof/crashes.txt"
+! grep -E 'Process: (app\.williamkery\.resonance\.prism|com\.music\.bitchord)[, :]' "$proof/crashes.txt"
+echo "Both packages played and kept their original processes."

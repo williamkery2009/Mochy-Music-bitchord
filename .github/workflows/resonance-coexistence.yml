@@ -1,0 +1,41 @@
+name: Resonance + BitChord switching
+on:
+  push:
+    branches: [resonance-coexistence]
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+jobs:
+  coexistence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Resonance-universal
+          run-id: 50582337961
+          github-token: ${{ github.token }}
+      - name: Fetch the official BitChord release
+        run: |
+          curl --retry 3 -fLsS 'https://github.com/kushagrasinghx/BitChord/releases/download/v1.11.1/BitChord-v1.11.1_x86_64.apk' -o BitChord.apk
+          echo '420e46bd8c1347264caa02b9a243cdd09283b51eaaab73e19e1300a6152e9b8a  BitChord.apk' | sha256sum -c -
+          ffmpeg -loglevel error -f lavfi -i sine=frequency=440:sample_rate=48000:duration=180 -ac 2 /tmp/Switching.wav
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          emulator-options: -no-window -gpu software -noaudio -no-boot-anim -feature -Vulkan -no-snapshot
+          disable-animations: false
+          script: bash resonance/test-coexistence.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coexistence-diagnostics
+          path: coexistence-proof/
