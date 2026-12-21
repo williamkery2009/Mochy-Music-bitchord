@@ -1,0 +1,47 @@
+name: Publish Resonance Prism 0.9.0
+on:
+  push:
+    branches: [publish-prism-theta-c]
+    paths: ['.github/workflows/publish-prism-theta.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'williamkery2009/Mochy-Music-bitchord'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Retrieve and verify the tested ARM64 APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download 50620758435 --repo "$GITHUB_REPOSITORY" -n Resonance-arm64
+          mv Resonance-arm64-v8a.apk Resonance-Redmi13-ThetaC.apk
+          echo '93401cca798a95fbe64ce0182d016f9706dff2925dcf4c7141d5b2726df8ec34  Resonance-Redmi13-ThetaC.apk' > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/apksigner" verify Resonance-Redmi13-ThetaC.apk
+      - name: Publish the verified APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'NOTES'
+          **Resonance Prism for Android** · Maintained by [William Kery](https://github.com/williamkery2009)
+
+          Download **Resonance-Redmi13-ThetaC.apk** under Assets. This ARM64 build is tuned for Redmi 13 5G and Portronics Conch Theta C USB-C earphones.
+
+          - Switch between Balanced, Bass and Off in Conch Theta C settings.
+          - Choose Neutral, Music or Wide for compatible 48 kHz E-AC-3 JOC mixes. OpenJOC is an independent headphone renderer without Dolby certification.
+          - Personalized Home, Force Play, AutoMix and karaoke with stereo vocal reduction.
+
+          **Before installing** use Settings → Backup and Restore → Export data. This build uses a temporary signing key. If Android rejects the update, back up before uninstalling. Downloads are excluded from the backup.
+
+          The release build and Android playback checks passed. The separate side-by-side test could not confirm the apps’ network ports. [Build and tests](https://github.com/williamkery2009/Mochy-Music-bitchord/actions/runs/50620758435) · [Listening guide](https://github.com/williamkery2009/Mochy-Music-bitchord/blob/resonance-prism/resonance/README.md)
+
+          Based on [Mochy Music by realidkroo](https://github.com/realidkroo/Mochy-Music) and [BitChord by Kushagra Singh](https://github.com/kushagrasinghx/BitChord). [Full credits](https://github.com/williamkery2009/Mochy-Music-bitchord/blob/resonance-prism/README.md#credits-and-licenses)
+          NOTES
+          gh release create prism-v0.9.0 --repo "$GITHUB_REPOSITORY" --target fb7ef0ccde06728b3ec94e0b359268177a84acea --title "Resonance Prism 0.9.0 · Redmi 13 5G & Conch Theta C" --notes-file notes.md Resonance-Redmi13-ThetaC.apk SHA256SUMS.txt
+          gh release view prism-v0.9.0 --repo "$GITHUB_REPOSITORY" --json url,isDraft,assets --jq '{url,isDraft,assets:[.assets[]|{name,size,state}]}'
