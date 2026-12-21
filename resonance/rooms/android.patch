@@ -55,7 +55,14 @@ diff --git a/app/src/main/java/com/music/bitchord/data/listentogether/ListenToge
 index 4767769..33d7a41 100644
 --- a/app/src/main/java/com/music/bitchord/data/listentogether/ListenTogether.kt
 +++ b/app/src/main/java/com/music/bitchord/data/listentogether/ListenTogether.kt
-@@ -46,6 +46,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
+@@ -22,5 +22,6 @@
+ import io.ktor.client.plugins.websocket.webSocket
+ import io.ktor.client.request.get
++import io.ktor.client.request.delete
+ import io.ktor.client.request.header
+ import io.ktor.client.request.post
+ import io.ktor.client.request.setBody
+@@ -46,6 +47,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
  import kotlinx.coroutines.flow.StateFlow
  import kotlinx.coroutines.flow.asStateFlow
  import kotlinx.coroutines.flow.update
@@ -65,7 +72,7 @@ index 4767769..33d7a41 100644
  import kotlinx.coroutines.isActive
  import kotlinx.coroutines.launch
  import kotlinx.coroutines.sync.Mutex
-@@ -166,7 +169,11 @@ object ListenTogether {
+@@ -166,7 +170,11 @@ object ListenTogether {
  
      enum class Connection { OFFLINE, CONNECTING, LIVE }
  
@@ -77,7 +84,7 @@ index 4767769..33d7a41 100644
          val code: String? = null,
          val you: PartyMember? = null,
          val members: List<PartyMember> = emptyList(),
-@@ -699,22 +706,17 @@ object ListenTogether {
+@@ -699,22 +707,17 @@ object ListenTogether {
          appContext = context.applicationContext
          prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
          val rawSaved = prefs.getString(KEY_SERVER, null)?.trim().orEmpty()
@@ -106,27 +113,82 @@ index 4767769..33d7a41 100644
              releaseStaleSlot(code, saved)
          }
  
-@@ -1163,6 +1165,93 @@ object ListenTogether {
+@@ -1163,6 +1166,151 @@ object ListenTogether {
          send(frame)
      }
  
-+    // The relay receives opaque, roster-specific labels. Only the official
-+    // socket sees the party token. A membership change moves everyone to a
-+    // new channel, so a departed member cannot keep reading the old one.
-+    private data class Roster(val code: String, val me: String, val ids: List<String>)
-+    private fun State.roster(): Roster? {
-+        val party = code ?: return null
-+        val me = you?.memberId ?: return null
-+        if (connection != Connection.LIVE || me.isBlank()) return null
-+        val ids = members.map { it.memberId }.sorted()
-+        return if (me in ids && ids.none { it.isBlank() }) Roster(party, me, ids) else null
++    private class ChatGrant(val party: String, val token: String, val host: Boolean)
++    data class ChatAccess(val joined: Boolean = false, val hosting: Boolean = false)
++    private val chatGrant = MutableStateFlow<ChatGrant?>(null)
++    private val _chatAccess = MutableStateFlow(ChatAccess())
++    val chatAccess: StateFlow<ChatAccess> = _chatAccess.asStateFlow()
++    private val chatActions = Mutex()
++    private val chatHttps = "https://prism-together-wk.onrender.com"
++    private val chatHttp = HttpClient(OkHttp) {
++        followRedirects = false
++        install(WebSockets) { maxFrameSize = 4096 }
++        install(HttpTimeout) { requestTimeoutMillis = 75_000; connectTimeoutMillis = 20_000 }
 +    }
 +
-+    private fun label(value: String): String =
-+        java.security.MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
-+            .joinToString("") { "%02x".format(java.util.Locale.ROOT, it.toInt() and 255) }
++    private suspend fun chatRequest(path: String, value: String, session: String? = null): JsonObject {
++        val response = chatHttp.post(chatHttps + "/v2/" + path) {
++            if (session != null) header("Authorization", "Bearer $session")
++            contentType(ContentType.Application.Json)
++            setBody(buildJsonObject { put("value", value.trim()) }.toString())
++        }
++        check(response.status.isSuccess()) { "Chat request failed" }
++        return json.parseToJsonElement(response.bodyAsText()).jsonObject
++    }
 +
-+    private data class ChatLink(val roster: Roster, val socket: DefaultClientWebSocketSession)
++    private suspend fun closeChatRoom(grant: ChatGrant) {
++        if (!grant.host) return
++        try {
++            chatHttp.delete(chatHttps + "/v2/rooms") {
++                header("Authorization", "Bearer ${grant.token}")
++            }
++        } catch (cancelled: CancellationException) {
++            throw cancelled
++        } catch (_: Exception) {
++            // Access also expires at the relay.
++        }
++    }
++
++    private fun replaceChat(grant: ChatGrant?) {
++        chatGrant.value = grant
++        _chatAccess.value = ChatAccess(grant != null, grant?.host == true)
++        _state.update { it.copy(chatReady = false, chat = emptyList()) }
++    }
++
++    suspend fun startPrismChat(name: String?, invite: String?) = chatActions.withLock {
++        val current = _state.value
++        val party = checkNotNull(current.code?.takeIf { current.connection == Connection.LIVE })
++        check(chatGrant.value == null)
++        check(name == null || current.you?.isHost == true)
++        val host = name != null
++        val result = chatRequest(if (host) "rooms" else "join", name ?: checkNotNull(invite))
++        val token = checkNotNull(result["session"]?.jsonPrimitive?.content)
++        val grant = ChatGrant(party, token, host)
++        if (_state.value.code != party) {
++            closeChatRoom(grant)
++            error("Music room changed")
++        }
++        replaceChat(grant)
++    }
++
++    suspend fun makePrismInvite(name: String): String = chatActions.withLock {
++        val grant = checkNotNull(chatGrant.value?.takeIf { it.host && it.party == _state.value.code })
++        val result = chatRequest("invites", name, grant.token)
++        check(chatGrant.value === grant && _state.value.code == grant.party)
++        checkNotNull(result["invite"]?.jsonPrimitive?.content)
++    }
++
++    suspend fun leavePrismChat() = chatActions.withLock {
++        val old = chatGrant.value ?: return@withLock
++        replaceChat(null)
++        closeChatRoom(old)
++    }
++
++    private class ChatLink(val grant: ChatGrant, val socket: DefaultClientWebSocketSession)
 +    @Volatile private var chatLink: ChatLink? = null
 +    private var lastChatMs = -1000L
 +
@@ -135,7 +197,7 @@ index 4767769..33d7a41 100644
 +        val link = chatLink ?: return false
 +        val current = _state.value
 +        val body = text.trim()
-+        if (!current.chatReady || current.roster() != link.roster ||
++        if (!current.chatReady || current.code != link.grant.party || chatGrant.value !== link.grant ||
 +            body.isEmpty() || body.length > 280) return false
 +        val now = SystemClock.elapsedRealtime()
 +        if (now - lastChatMs < 600L) return false
@@ -146,49 +208,52 @@ index 4767769..33d7a41 100644
 +
 +    init {
 +        scope.launch {
-+            state.map { it.roster() }.distinctUntilChanged().collectLatest { roster ->
-+                if (roster == null) return@collectLatest
-+                val room = label("prism-v1|" + roster.code + "|" + roster.ids.joinToString("|"))
-+                val senders = roster.ids.associateBy { label("$room|$it") }
++            state.map { it.code }.distinctUntilChanged().collectLatest { code ->
++                val old = chatGrant.value?.takeIf { it.party != code } ?: return@collectLatest
++                chatActions.withLock {
++                    if (chatGrant.value === old && _state.value.code != old.party) {
++                        replaceChat(null)
++                        closeChatRoom(old)
++                    }
++                }
++            }
++        }
++        scope.launch {
++            chatGrant.collectLatest { grant ->
++                if (grant == null) return@collectLatest
 +                var waitMs = 1000L
-+                while (isActive && _state.value.roster() == roster) {
++                while (isActive && chatGrant.value === grant && _state.value.code == grant.party) {
 +                    try {
-+                        http.webSocket(
-+                            urlString = "wss://prism-together-wk.onrender.com/chat",
-+                            request = {
-+                                header("X-Prism-Room", room)
-+                                header("X-Prism-Member", label("$room|${roster.me}"))
-+                            },
++                        chatHttp.webSocket(
++                            urlString = "wss://prism-together-wk.onrender.com/v2/chat",
++                            request = { header("Authorization", "Bearer ${grant.token}") },
 +                        ) {
 +                            for (frame in incoming) {
-+                                if (frame !is Frame.Text) continue
++                                if (frame !is Frame.Text || chatGrant.value !== grant) continue
 +                                val raw = frame.readText()
 +                                if (raw == "ready") {
-+                                    chatLink = ChatLink(roster, this)
++                                    chatLink = ChatLink(grant, this)
 +                                    waitMs = 1000L
-+                                    _state.update { if (it.roster() == roster) it.copy(chatReady = true) else it }
++                                    _state.update { if (it.code == grant.party) it.copy(chatReady = true) else it }
 +                                    continue
 +                                }
-+                                val msg = json.parseToJsonElement(raw).jsonObject
-+                                val sender = senders[msg["sender"]?.jsonPrimitive?.content ?: continue] ?: continue
++                                val msg = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: continue
++                                val sender = msg["sender"]?.jsonPrimitive?.content?.take(50) ?: continue
 +                                val body = msg["text"]?.jsonPrimitive?.content?.trim() ?: continue
-+                                if (body.isEmpty() || body.length > 280) continue
++                                if (body.isEmpty() || body.length > 560) continue
 +                                _state.update { current ->
-+                                    val member = current.members.find { it.memberId == sender }
-+                                    if (member == null || current.roster() != roster) current else {
-+                                        val line = ChatLine(member.displayName.take(80).ifBlank { "Listener" }, body)
-+                                        current.copy(chat = (current.chat + line).takeLast(50))
-+                                    }
++                                    if (current.code != grant.party || chatGrant.value !== grant) current else
++                                        current.copy(chat = (current.chat + ChatLine(sender, body)).takeLast(50))
 +                                }
 +                            }
 +                        }
 +                    } catch (cancelled: CancellationException) {
 +                        throw cancelled
 +                    } catch (_: Exception) {
-+                        // Never let relay availability affect music or its error banner.
++                        // Chat availability never affects playback.
 +                    } finally {
-+                        chatLink = null
-+                        _state.update { it.copy(chatReady = false) }
++                        if (chatLink?.grant === grant) chatLink = null
++                        if (chatGrant.value === grant) _state.update { it.copy(chatReady = false) }
 +                    }
 +                    delay(waitMs)
 +                    waitMs = (waitMs * 2).coerceAtMost(30000L)
@@ -200,7 +265,7 @@ index 4767769..33d7a41 100644
      private fun send(frame: JsonObject) {
          val live = session ?: return
          scope.launch {
-@@ -1263,7 +1352,7 @@ object ListenTogether {
+@@ -1263,7 +1411,7 @@ object ListenTogether {
                      launch { pingLoop() }
                      launch { reportLoop() }
                      for (frame in incoming) {
@@ -209,7 +274,7 @@ index 4767769..33d7a41 100644
                      }
                  }
              } catch (cancelled: CancellationException) {
-@@ -1271,7 +1360,7 @@ object ListenTogether {
+@@ -1271,7 +1419,7 @@ object ListenTogether {
              } catch (failure: Exception) {
                  Log.w(TAG, "party socket dropped: ${redact(failure.message)}")
              } finally {
@@ -537,7 +602,7 @@ index 96ea8de..a2ffdc8 100644
  /**
   * How long the newly made party sits on screen before the invite rises over it.
   *
-@@ -1119,3 +897,47 @@ private fun elapsed(ms: Long): String {
+@@ -1119,3 +897,105 @@ private fun elapsed(ms: Long): String {
      val seconds = total % 60
      return "%d:%02d".format(minutes, seconds)
  }
@@ -547,11 +612,69 @@ index 96ea8de..a2ffdc8 100644
 +    var draft by remember(state.code, state.you?.memberId) { mutableStateOf("") }
 +    var expanded by remember(state.code) { mutableStateOf(false) }
 +    var retry by remember(state.code) { mutableStateOf(false) }
++    val access by ListenTogether.chatAccess.collectAsStateWithLifecycle()
++    val scope = rememberCoroutineScope()
++    val context = androidx.compose.ui.platform.LocalContext.current
++    var name by remember(state.code) { mutableStateOf("") }
++    var invite by remember(state.code) { mutableStateOf("") }
++    var busy by remember(state.code) { mutableStateOf(false) }
++    var status by remember(state.code) { mutableStateOf<String?>(null) }
++    val submit: (suspend () -> Unit) -> Unit = { operation ->
++        scope.launch {
++            busy = true
++            status = null
++            try {
++                operation()
++                name = ""
++                invite = ""
++            } catch (cancelled: kotlinx.coroutines.CancellationException) {
++                throw cancelled
++            } catch (_: Exception) {
++                status = "Chat couldn’t complete that request. Check the name or invite and try again."
++            } finally {
++                busy = false
++            }
++        }
++    }
 +    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
 +        verticalArrangement = Arrangement.spacedBy(8.dp)) {
 +        Text("Room chat", style = MaterialTheme.typography.titleMedium)
-+        Text("Prism listeners only. Messages pass through Prism’s chat service and disappear from this view when you leave. Names are unverified.",
++        Text("Prism only. Chat is separate from BitChord playback. The relay can read messages; there’s no saved history.",
 +            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
++        if (status != null) Text(status.orEmpty(), style = MaterialTheme.typography.bodySmall)
++        if (!access.joined || access.hosting) {
++            if (state.you?.isHost == true) {
++                androidx.compose.material3.OutlinedTextField(
++                    value = name, onValueChange = { name = it.take(64) },
++                    label = { Text(if (access.hosting) "Guest’s chat name" else "Your chat name") },
++                    singleLine = true, modifier = Modifier.fillMaxWidth(),
++                )
++                TextButton(enabled = !busy && state.connection == ListenTogether.Connection.LIVE && name.isNotBlank(), onClick = {
++                    if (access.hosting) submit {
++                        val code = ListenTogether.makePrismInvite(name)
++                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
++                            type = "text/plain"
++                            putExtra(android.content.Intent.EXTRA_TEXT, code)
++                        }
++                        context.startActivity(android.content.Intent.createChooser(send, "Share one-time chat code"))
++                        status = "Share privately with one person. It expires in five minutes."
++                    } else submit { ListenTogether.startPrismChat(name, null) }
++                }) { Text(if (access.hosting) "Share chat invite" else "Start chat") }
++            }
++            if (!access.joined) {
++                androidx.compose.material3.OutlinedTextField(
++                    value = invite, onValueChange = { invite = it.take(64) },
++                    label = { Text("One-time Prism chat code") },
++                    singleLine = true, modifier = Modifier.fillMaxWidth(),
++                )
++                TextButton(enabled = !busy && state.connection == ListenTogether.Connection.LIVE && invite.trim().length == 43,
++                    onClick = { submit { ListenTogether.startPrismChat(null, invite) } }) { Text("Join chat") }
++            }
++        }
++        if (!access.joined) return@Column
++        TextButton(enabled = !busy, onClick = { submit { ListenTogether.leavePrismChat() } }) {
++            Text(if (access.hosting) "Close chat for everyone" else "Leave Prism chat")
++        }
 +        if (state.chat.size > 4) {
 +            TextButton(onClick = { expanded = !expanded }) {
 +                Text(if (expanded) "Show latest" else "Show all (${state.chat.size})")
