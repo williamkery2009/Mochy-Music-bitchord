@@ -3,7 +3,9 @@ mkdir -p "proof/$1"
 app=app.williamkery.resonance.$1
 adb shell wm size 720x1600
 adb shell wm density 320
-adb install "$2"
+apk=${2:-Resonance-Prism-universal.apk}
+if [[ "$apk" == Resonance-universal.apk ]]; then apk=Resonance-Prism-universal.apk; fi
+adb install "$apk"
 adb logcat -c
 adb shell monkey -p "$app" -c android.intent.category.LAUNCHER 1
 sleep 14

@@ -49,7 +49,7 @@ OpenJOC uses Apache 2.0. Copyright University of York for SADIE II. The APK incl
 
 ### Building this branch
 
-Run `bash resonance/build.sh` from the repository root with JDK 17, Android SDK, NDK, CMake, NASM, readelf and stable Rust 1.89+ with rustup. The root Android project builds Mochy separately. The Resonance script checks out official BitChord at `7fea3d11b6e76d142ff78ce36fd24034c820cac0`, applies `official-1.11.1.patch` followed by `redmi.patch` `objects.patch`, `playback-fix.patch`, `connect-isolation.patch` `voicing.patch` `theta.patch` and `tunes.patch`, builds OpenJOC, copies the spatial renderer, builds the emulator decoder and assembles the Android release under `build/out`. Earlier patches below are historical. Do not apply them again.
+Run `bash resonance/build.sh` from the repository root with JDK 17, Android SDK, NDK, CMake, NASM, readelf and stable Rust 1.89+ with rustup. The root Android project builds Mochy separately. The Resonance script checks out official BitChord at `7fea3d11b6e76d142ff78ce36fd24034c820cac0`, applies `official-1.11.1.patch` followed by `redmi.patch` `objects.patch`, `playback-fix.patch`, `connect-isolation.patch` `voicing.patch` `theta.patch`, `tunes.patch` and `branding.patch`, runs `brand.py` with Python 3 to label each language, builds OpenJOC, copies the spatial renderer, builds the emulator decoder and assembles the Android release under `build/out` as `Resonance-Prism-<abi>.apk`. Earlier patches below are historical. Do not apply them again.
 
 The package remains `app.williamkery.resonance.prism`. CI uses temporary debug signing keys. If Android reports a signature mismatch, back up your library before uninstalling. An uninstall clears local history and preferences.
 

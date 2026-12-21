@@ -14,7 +14,10 @@ capture() {
 trap capture EXIT
 adb shell wm size 720x1600
 adb shell wm density 320
-adb install Resonance-universal.apk
+# This runs only on the disposable AOSP emulator.
+adb root
+adb wait-for-device
+adb install Resonance-Prism-universal.apk
 adb install BitChord.apk
 adb logcat -c
 adb shell settings put secure show_ime_with_hard_keyboard 1
@@ -58,8 +61,29 @@ pa=$(pid "$a" || true)
 pb=$(pid "$b" || true)
 echo "After launching both apps: Resonance pid=$pa; BitChord pid=$pb"
 test -n "$pa" && test -n "$pb"
+# Release builds strip Log.i. Match the wildcard listener to its process
+# using the kernel socket inode, independent of log retention.
 port_of() {
-  adb logcat -d --pid="$1" -s BitChordConnect:I | sed -n 's/.*listening on \([0-9][0-9]*\).*/\1/p' | tail -1
+  local process=$1
+  [[ "$process" =~ ^[0-9]+$ ]] || return 1
+  adb shell "ls -l /proc/$process/fd" >"$proof/$process-fds.txt"
+  adb shell cat /proc/net/tcp /proc/net/tcp6 >"$proof/$process-tcp.txt"
+  python3 - "$proof/$process" <<'ENDPY'
+import re, sys
+from pathlib import Path
+prefix = sys.argv[1]
+sockets = set(re.findall(r"socket:\[(\d+)\]", Path(prefix + "-fds.txt").read_text()))
+ports = set()
+for line in Path(prefix + "-tcp.txt").read_text().splitlines():
+    row = line.split()
+    if len(row) >= 10 and row[3] == "0A" and row[9] in sockets:
+        host, port = row[1].split(":")
+        if int(host, 16) == 0:
+            ports.add(int(port, 16))
+if len(ports) != 1:
+    sys.exit(f"Expected one wildcard TCP listener for {prefix}, found {ports}")
+print(ports.pop())
+ENDPY
 }
 porta=$(port_of "$pa")
 portb=$(port_of "$pb")
@@ -80,7 +104,10 @@ pb=$(pid "$b")
 play "$a" resonance-second
 pa=$(pid "$a")
 test "$(pid "$b")" = "$pb"
-test "$(port_of "$pa")" != "$(port_of "$pb")"
+porta=$(port_of "$pa")
+portb=$(port_of "$pb")
+test "$portb" = 47231
+test "$porta" != "$portb"
 adb logcat -b crash -d >"$proof/crashes.txt"
 ! grep -E 'Process: (app\.williamkery\.resonance\.prism|com\.music\.bitchord)[, :]' "$proof/crashes.txt"
 echo "Both packages played and kept their original processes."

@@ -17,6 +17,8 @@ git apply "$base/resonance/connect-isolation.patch"
 git apply "$base/resonance/voicing.patch"
 git apply "$base/resonance/theta.patch"
 git apply "$base/resonance/tunes.patch"
+git apply "$base/resonance/branding.patch"
+python3 "$base/resonance/brand.py"
 bash "$base/resonance/objects/build.sh"
 cp "$base/resonance/spatial/"{headphones.cpp,kemar.h} app/src/main/cpp/
 cp "$base/resonance/spatial/Headphones.kt" app/src/main/java/com/music/bitchord/playback/audio/
@@ -32,7 +34,7 @@ bash gradlew --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in
 mkdir -p "$base/build/out"
 for apk in app/build/outputs/apk/prod/release/*.apk; do
   for arch in arm64-v8a universal armeabi-v7a x86_64; do
-    if [[ $apk == *"$arch"* ]]; then cp "$apk" "$base/build/out/Resonance-$arch.apk"; fi
+    if [[ $apk == *"$arch"* ]]; then cp "$apk" "$base/build/out/Resonance-Prism-$arch.apk"; fi
   done
 done
-test -s "$base/build/out/Resonance-arm64-v8a.apk"
+test -s "$base/build/out/Resonance-Prism-arm64-v8a.apk"

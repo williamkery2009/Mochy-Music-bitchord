@@ -1,0 +1,484 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index d750258b..5ad0b12a 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -112,7 +112,7 @@ android {
+         // Which release assets are this app's: the phone and TV APKs ship in
+         // the same GitHub release, told apart by file name. See
+         // AppUpdateChecker.apkAssetUrl.
+-        buildConfigField("String", "UPDATE_APK_PREFIX", "\"BitChord-\"")
++        buildConfigField("String", "UPDATE_APK_PREFIX", "\"Resonance-Prism-\"")
+     }
+ 
+     splits {
+@@ -145,7 +145,7 @@ android {
+         create("dev") {
+             dimension = "env"
+             applicationId = "com.dev.bitchord"
+-            resValue("string", "app_name", "BitChord Dev")
++            resValue("string", "app_name", "Resonance Prism Dev")
+         }
+         create("prod") {
+             dimension = "env"
+diff --git a/app/src/main/java/com/music/bitchord/connect/LanConnect.kt b/app/src/main/java/com/music/bitchord/connect/LanConnect.kt
+index c496f924..8545ce81 100644
+--- a/app/src/main/java/com/music/bitchord/connect/LanConnect.kt
++++ b/app/src/main/java/com/music/bitchord/connect/LanConnect.kt
+@@ -431,7 +431,7 @@ object LanConnect {
+         if (nsdListener != null || port == 0) return
+         val nsd = app.getSystemService(Context.NSD_SERVICE) as? NsdManager ?: return
+         val info = NsdServiceInfo().apply {
+-            serviceName = _name.value.ifBlank { "BitChord" }
++            serviceName = _name.value.ifBlank { "Resonance Prism" }
+             serviceType = ConnectProtocol.SERVICE_TYPE
+             setPort(this@LanConnect.port)
+             setAttribute("id", store?.deviceId)
+@@ -468,7 +468,7 @@ object LanConnect {
+         val hello = (ws.incoming.receive() as? Frame.Text)?.let { decode(it.readText()) } as? Hello
+             ?: return ws.close(CloseReason(CloseReason.Codes.PROTOCOL_ERROR, "hello"))
+         if (hello.v != ConnectProtocol.VERSION) {
+-            ws.sendText(ConnectError("version", "BitChord ${BuildConfig.VERSION_NAME} speaks Connect v${ConnectProtocol.VERSION}"))
++            ws.sendText(ConnectError("version", "Resonance Prism ${BuildConfig.VERSION_NAME} speaks Connect v${ConnectProtocol.VERSION}"))
+             return ws.close(CloseReason(CloseReason.Codes.CANNOT_ACCEPT, "version"))
+         }
+         val clientNonce = Base64.decode(hello.nonce, Base64.NO_WRAP)
+diff --git a/app/src/main/java/com/music/bitchord/data/AppUpdateChecker.kt b/app/src/main/java/com/music/bitchord/data/AppUpdateChecker.kt
+index f3aae199..368b57f6 100644
+--- a/app/src/main/java/com/music/bitchord/data/AppUpdateChecker.kt
++++ b/app/src/main/java/com/music/bitchord/data/AppUpdateChecker.kt
+@@ -85,7 +85,7 @@ object AppUpdateChecker {
+      * transferred repo's old address on to its new one, so after the move both
+      * may answer with the same releases. Either way the newest version wins.
+      */
+-    private val RELEASE_REPOS = listOf("TeamBitChord/BitChord", "kushagrasinghx/BitChord")
++    private val RELEASE_REPOS = listOf("williamkery2009/Mochy-Music-bitchord")
+ 
+     private fun releasesUrl(repo: String) = "https://api.github.com/repos/$repo/releases"
+     private fun latestReleaseUrl(repo: String) = "${releasesUrl(repo)}/latest"
+@@ -316,7 +316,7 @@ object AppUpdateChecker {
+         _download.value = DownloadState.Downloading(0f)
+ 
+         val dir = File(context.cacheDir, CACHE_SUBDIR).apply { mkdirs() }
+-        val target = File(dir, "bitchord-${info.version}.apk")
++        val target = File(dir, "Resonance-Prism-${info.version}.apk")
+         val partial = File(dir, target.name + PARTIAL_SUFFIX)
+         // Drop anything that isn't this version's partial download.
+         dir.listFiles()?.forEach { if (it != partial) it.delete() }
+diff --git a/app/src/main/java/com/music/bitchord/data/discord/DiscordRPC.kt b/app/src/main/java/com/music/bitchord/data/discord/DiscordRPC.kt
+index bcc8ba42..d1420b62 100644
+--- a/app/src/main/java/com/music/bitchord/data/discord/DiscordRPC.kt
++++ b/app/src/main/java/com/music/bitchord/data/discord/DiscordRPC.kt
+@@ -28,7 +28,7 @@ import java.util.Locale
+  *   └────┘  Hi-Res Lossless · FLAC · 4608 kbps · 24-bit · 96 kHz
+  *           ▁▁▁▁▁▁ 1:04 / 3:47     <- from the timestamps
+  *   [ Listen on YouTube Music ]    <- button 1
+- *   [ Visit BitChord           ]   <- button 2
++ *   [ Visit Resonance Prism           ]   <- button 2
+  * ```
+  */
+ class DiscordRPC(
+@@ -147,10 +147,10 @@ class DiscordRPC(
+         context.getString(R.string.app_name).removeSuffix(" Dev")
+ 
+     companion object {
+-        const val PROJECT_URL = "https://github.com/kushagrasinghx/BitChord"
++        const val PROJECT_URL = "https://github.com/williamkery2009/Mochy-Music-bitchord/tree/resonance-prism"
+ 
+         const val DEFAULT_BUTTON_1 = "Listen on YouTube Music"
+-        const val DEFAULT_BUTTON_2 = "Visit BitChord"
++        const val DEFAULT_BUTTON_2 = "Visit Resonance Prism"
+ 
+         /** Discord draws the sleeve at roughly 96dp; 480px covers it on any density. */
+         private const val ART_PX = 480
+diff --git a/app/src/main/java/com/music/bitchord/data/scrobbling/ListenBrainzManager.kt b/app/src/main/java/com/music/bitchord/data/scrobbling/ListenBrainzManager.kt
+index f6e9c7be..69818d8a 100644
+--- a/app/src/main/java/com/music/bitchord/data/scrobbling/ListenBrainzManager.kt
++++ b/app/src/main/java/com/music/bitchord/data/scrobbling/ListenBrainzManager.kt
+@@ -117,7 +117,7 @@ object ListenBrainzManager {
+                 .orEmpty()
+         return "\"track_metadata\":{\"artist_name\":\"${escapeJson(artist)}\"," +
+             "\"track_name\":\"${escapeJson(track)}\",$releasePart\"additional_info\":{" +
+-            "$durationPart$extra\"submission_client\":\"BitChord\"}}"
++            "$durationPart$extra\"submission_client\":\"Resonance Prism\"}}"
+     }
+ 
+     private suspend fun post(
+diff --git a/app/src/main/java/com/music/bitchord/data/sources/AddonSource.kt b/app/src/main/java/com/music/bitchord/data/sources/AddonSource.kt
+index 9120deaa..b8363423 100644
+--- a/app/src/main/java/com/music/bitchord/data/sources/AddonSource.kt
++++ b/app/src/main/java/com/music/bitchord/data/sources/AddonSource.kt
+@@ -177,7 +177,7 @@ class AddonSource(
+                 // fails, and the reason is only in the log. One that doesn't ask
+                 // is out of date, which the row flags on its own line, but works.
+                 if (manifest.requiresBitChordAuth) client.checkAuth().exceptionOrNull()?.let { failure ->
+-                    val reason = failure.message ?: "BitChord couldn't verify this device"
++                    val reason = failure.message ?: "Resonance Prism couldn't verify this device"
+                     return@fold if (failure is AddonUnavailable) {
+                         SourceHealth.Unreachable(reason)
+                     } else {
+@@ -405,7 +405,7 @@ class AddonSource(
+         if (answer.isEncrypted) {
+             TrackLog.w(
+                 TAG,
+-                "${config.displayName}: $trackId came back encrypted, which BitChord never asked for — passing",
++                "${config.displayName}: $trackId came back encrypted, which Resonance Prism never asked for — passing",
+             )
+             return null
+         }
+diff --git a/app/src/main/java/com/music/bitchord/data/sources/addon/AddonAuth.kt b/app/src/main/java/com/music/bitchord/data/sources/addon/AddonAuth.kt
+index ab52cd45..0f7b5807 100644
+--- a/app/src/main/java/com/music/bitchord/data/sources/addon/AddonAuth.kt
++++ b/app/src/main/java/com/music/bitchord/data/sources/addon/AddonAuth.kt
+@@ -158,7 +158,7 @@ object AddonAuth {
+                 drop(current)
+             }
+         }
+-        throw AddonException("BitChord couldn't use this device's secure key store")
++        throw AddonException("Resonance Prism couldn't use this device's secure key store")
+     }
+ 
+     /**
+@@ -283,7 +283,7 @@ object AddonAuth {
+ 
+     private suspend fun attest(): Session = withContext(Dispatchers.IO) {
+         val base = BuildConfig.ADDON_AUTH_URL
+-        if (base.isBlank()) throw AttestRefused("This build of BitChord has no addon verification service configured")
++        if (base.isBlank()) throw AttestRefused("This build of Resonance Prism has no addon verification service configured")
+         val started = System.currentTimeMillis()
+         val challenge = json.decodeFromString<ChallengeResponse>(call(Request.Builder().url("$base/v1/challenge").build()))
+         // NTP-style midpoint: the proof's timestamp is checked against the addon's
+@@ -330,7 +330,7 @@ object AddonAuth {
+                     // Fixable by updating rather than waiting: check again soon after.
+                     val backoff = if (error?.error == "outdated_app") TRANSIENT_BACKOFF_MS else REFUSED_BACKOFF_MS
+                     throw AttestRefused(
+-                        "BitChord couldn't verify this device: " + (error?.message?.ifBlank { null } ?: "HTTP ${response.code}"),
++                        "Resonance Prism couldn't verify this device: " + (error?.message?.ifBlank { null } ?: "HTTP ${response.code}"),
+                         backoff,
+                     )
+                 }
+diff --git a/app/src/main/java/com/music/bitchord/data/sources/addon/AddonClient.kt b/app/src/main/java/com/music/bitchord/data/sources/addon/AddonClient.kt
+index d52fff76..e9cff427 100644
+--- a/app/src/main/java/com/music/bitchord/data/sources/addon/AddonClient.kt
++++ b/app/src/main/java/com/music/bitchord/data/sources/addon/AddonClient.kt
+@@ -103,7 +103,7 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
+             }
+             if (!manifest.isPlayable) {
+                 val declared = manifest.resources.joinToString(", ")
+-                throw AddonException("This addon declares $declared — BitChord needs search")
++                throw AddonException("This addon declares $declared — Resonance Prism needs search")
+             }
+             if (manifest.requiresBitChordAuth) authRequired = true
+             manifest
+@@ -427,7 +427,7 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
+                         response.code == 404 -> throw AddonNotFound()
+                         response.code >= 500 -> throw AddonUnavailable("HTTP ${response.code}")
+                         response.code != 429 -> throw AddonException("HTTP ${response.code}")
+-                        attempt >= MAX_RETRIES -> throw AddonUnavailable("This addon is rate limiting BitChord")
++                        attempt >= MAX_RETRIES -> throw AddonUnavailable("This addon is rate limiting Resonance Prism")
+                         else -> retryAfterMs(response.header("Retry-After"), attempt)
+                     }
+                 }
+diff --git a/app/src/main/java/com/music/bitchord/data/sources/addon/SourceFormats.kt b/app/src/main/java/com/music/bitchord/data/sources/addon/SourceFormats.kt
+index 1d3510e1..50ed072c 100644
+--- a/app/src/main/java/com/music/bitchord/data/sources/addon/SourceFormats.kt
++++ b/app/src/main/java/com/music/bitchord/data/sources/addon/SourceFormats.kt
+@@ -56,7 +56,7 @@ sealed interface DetectedFormat {
+ internal fun cleartextAddonRefusal(url: String, cleartextAllowed: Boolean): String? {
+     val parsed = url.toHttpUrlOrNull() ?: return null
+     if (!cleartextAllowed && parsed.scheme == "http") {
+-        return "BitChord requires an HTTPS addon address; plain HTTP only works for an addon on this phone or your local network (like 192.168.x.x)"
++        return "Resonance Prism requires an HTTPS addon address; plain HTTP only works for an addon on this phone or your local network (like 192.168.x.x)"
+     }
+     return null
+ }
+@@ -96,7 +96,7 @@ object SourceFormats {
+         val url = AddonUrlCodec.resolve(rawUrl).trim().trimEnd('/')
+         if (url.toHttpUrlOrNull() == null) {
+             return@withContext Result.success(
+-                DetectedFormat.Unsupported("That is not a web address BitChord can open"),
++                DetectedFormat.Unsupported("That is not a web address Resonance Prism can open"),
+             )
+         }
+         cleartextAddonRefusal(url, cleartextAllowed = com.music.bitchord.data.sources.cleartextPermitted(url))?.let { refusal ->
+@@ -155,7 +155,7 @@ object SourceFormats {
+ 
+         val obj = root as? JsonObject
+             ?: return DetectedFormat.Unsupported(
+-                "That JSON is a list, and every format BitChord reads is an object",
++                "That JSON is a list, and every format Resonance Prism reads is an object",
+             )
+ 
+         // 1. A module index: JS plugins filed under "category:*" keys. First
+@@ -191,7 +191,7 @@ object SourceFormats {
+             if (manifest.resources.isNotEmpty() && !manifest.declares("search")) {
+                 val declared = manifest.resources.joinToString(", ")
+                 return DetectedFormat.Unsupported(
+-                    "This addon declares $declared — BitChord needs search",
++                    "This addon declares $declared — Resonance Prism needs search",
+                 )
+             }
+             return DetectedFormat.Addon(manifest, AddonClient.normalizeBase(url))
+@@ -205,7 +205,7 @@ object SourceFormats {
+             .firstOrNull { it.value is JsonArray && (it.value as JsonArray).isNotEmpty() }?.key
+         if (listKey != null) {
+             return DetectedFormat.Unsupported(
+-                "That JSON lists \"$listKey\", which is not a format BitChord reads",
++                "That JSON lists \"$listKey\", which is not a format Resonance Prism reads",
+             )
+         }
+ 
+diff --git a/app/src/main/java/com/music/bitchord/data/stats/Backup.kt b/app/src/main/java/com/music/bitchord/data/stats/Backup.kt
+index e574464a..acb68965 100644
+--- a/app/src/main/java/com/music/bitchord/data/stats/Backup.kt
++++ b/app/src/main/java/com/music/bitchord/data/stats/Backup.kt
+@@ -56,7 +56,7 @@ object Backup {
+ 
+     /** A suggested filename, dated so successive exports don't collide. */
+     fun suggestedName(): String =
+-        "bitchord-backup-${DateTimeFormatter.ofPattern("yyyy-MM-dd").format(
++        "Resonance-Prism-backup-${DateTimeFormatter.ofPattern("yyyy-MM-dd").format(
+             Instant.now().atZone(ZoneId.systemDefault()),
+         )}.json"
+ 
+@@ -126,10 +126,10 @@ object Backup {
+     @OptIn(ExperimentalSerializationApi::class)
+     suspend fun readFrom(input: InputStream): Summary = withContext(Dispatchers.IO) {
+         val file = runCatching { json.decodeFromStream(BackupFile.serializer(), input) }
+-            .getOrElse { error("That doesn't look like a BitChord backup") }
++            .getOrElse { error("That doesn't look like a Resonance Prism backup") }
+         require(file.app == APP_TAG) { "That backup is from another app" }
+         require(file.version <= SCHEMA_VERSION) {
+-            "That backup was written by a newer version of BitChord"
++            "That backup was written by a newer version of Resonance Prism"
+         }
+ 
+         ListeningStats.importAll(file.listening)
+diff --git a/app/src/main/java/com/music/bitchord/download/DownloadStore.kt b/app/src/main/java/com/music/bitchord/download/DownloadStore.kt
+index c60a10d7..2af750ac 100644
+--- a/app/src/main/java/com/music/bitchord/download/DownloadStore.kt
++++ b/app/src/main/java/com/music/bitchord/download/DownloadStore.kt
+@@ -57,7 +57,8 @@ object DownloadStore {
+     private const val TAG = "BitChord"
+ 
+     /** The subfolder of Music that everything lands in. */
+-    const val FOLDER = "BitChord"
++    const val FOLDER = "Resonance Prism"
++    private const val OLD_FOLDER = "BitChord"
+ 
+     private val relativePath = "${Environment.DIRECTORY_MUSIC}/$FOLDER"
+ 
+@@ -267,19 +268,19 @@ internal fun nextAvailableName(name: String, taken: (String) -> Boolean): String
+         if (!AppSettings.exportDownloads.value) {
+             privateFile(context, name).takeIf { it.exists() }?.let(Uri::fromFile)
+         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+-            mediaStoreEntry(context, name)
++            mediaStoreEntry(context, name, FOLDER) ?: mediaStoreEntry(context, name, OLD_FOLDER)
+         } else {
+-            legacyFile(name).takeIf { it.exists() }?.let(Uri::fromFile)
++            sequenceOf(legacyFile(name), legacyFile(name, OLD_FOLDER)).firstOrNull { it.exists() }?.let(Uri::fromFile)
+         }
+ 
+     @RequiresApi(Build.VERSION_CODES.Q)
+-    private fun mediaStoreEntry(context: Context, name: String): Uri? = runCatching {
++    private fun mediaStoreEntry(context: Context, name: String, folder: String): Uri? = runCatching {
+         context.contentResolver.query(
+             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+             arrayOf(MediaStore.MediaColumns._ID),
+             "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND " +
+                 "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?",
+-            arrayOf(name, "%$FOLDER%"),
++            arrayOf(name, "%$folder%"),
+             null,
+         )?.use { cursor ->
+             if (!cursor.moveToFirst()) return@use null
+@@ -441,8 +442,8 @@ internal fun nextAvailableName(name: String, taken: (String) -> Boolean): String
+     }
+ 
+     @Suppress("DEPRECATION")
+-    private fun legacyFile(name: String) = File(
+-        File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), FOLDER),
++    private fun legacyFile(name: String, folder: String = FOLDER) = File(
++        File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), folder),
+         name,
+     )
+ 
+diff --git a/app/src/main/java/com/music/bitchord/download/FlacTagger.kt b/app/src/main/java/com/music/bitchord/download/FlacTagger.kt
+index a4d50fb9..8eb2d036 100644
+--- a/app/src/main/java/com/music/bitchord/download/FlacTagger.kt
++++ b/app/src/main/java/com/music/bitchord/download/FlacTagger.kt
+@@ -248,5 +248,5 @@ object FlacTagger {
+     /** The `PICTURE` type for a front cover, which is the only one written here. */
+     private const val PICTURE_FRONT_COVER = 3
+ 
+-    private const val VENDOR = "BitChord"
++    private const val VENDOR = "Resonance Prism"
+ }
+diff --git a/app/src/main/java/com/music/bitchord/ui/player/AndroidLyricsShareSheet.kt b/app/src/main/java/com/music/bitchord/ui/player/AndroidLyricsShareSheet.kt
+index 2af7db7b..3ba6f001 100644
+--- a/app/src/main/java/com/music/bitchord/ui/player/AndroidLyricsShareSheet.kt
++++ b/app/src/main/java/com/music/bitchord/ui/player/AndroidLyricsShareSheet.kt
+@@ -521,4 +521,4 @@ private val PREVIEW_BLUR = 10.dp
+ 
+ /** One fill for the sheet's plain controls: the story button, Save and the logo row. */
+ private val PlainFill = Color.White.copy(alpha = 0.10f)
+-private const val LYRICS_FILE_PREFIX = "bitchord-lyrics"
++private const val LYRICS_FILE_PREFIX = "Resonance-Prism-lyrics"
+diff --git a/app/src/main/java/com/music/bitchord/ui/player/LyricsShareCard.kt b/app/src/main/java/com/music/bitchord/ui/player/LyricsShareCard.kt
+index 741c7a1a..f2fe0435 100644
+--- a/app/src/main/java/com/music/bitchord/ui/player/LyricsShareCard.kt
++++ b/app/src/main/java/com/music/bitchord/ui/player/LyricsShareCard.kt
+@@ -1045,7 +1045,7 @@ private const val CARD_MARGIN = 72f
+ private const val CARD_CONTENT_W = CARD_W - CARD_MARGIN * 2
+ 
+ private const val LOGO_GAP = 20f
+-private const val BRAND = "BitChord"
++private const val BRAND = "Resonance Prism"
+ 
+ /** Baseline of the mark at the top right, and just under it where the gap starts. */
+ private const val HEADER_BASELINE = 132f
+diff --git a/app/src/main/java/com/music/bitchord/ui/player/LyricsShareVideo.kt b/app/src/main/java/com/music/bitchord/ui/player/LyricsShareVideo.kt
+index 9f8dcb82..749f904c 100644
+--- a/app/src/main/java/com/music/bitchord/ui/player/LyricsShareVideo.kt
++++ b/app/src/main/java/com/music/bitchord/ui/player/LyricsShareVideo.kt
+@@ -496,7 +496,7 @@ internal fun shareVideoIntent(context: Context, video: File): Intent? = runCatch
+ /** Copies [video] into the device's Movies/BitChord, where a gallery will find it. */
+ internal suspend fun saveVideoToGallery(context: Context, video: File, label: String): Boolean =
+     withContext(Dispatchers.IO) {
+-        val name = "bitchord-lyrics-${label.replace(' ', '-').lowercase(Locale.ROOT)}.mp4"
++        val name = "Resonance-Prism-lyrics-${label.replace(' ', '-').lowercase(Locale.ROOT)}.mp4"
+         runCatching {
+             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                 val resolver = context.contentResolver
+@@ -505,7 +505,7 @@ internal suspend fun saveVideoToGallery(context: Context, video: File, label: St
+                 val values = ContentValues().apply {
+                     put(MediaStore.Video.Media.DISPLAY_NAME, name)
+                     put(MediaStore.Video.Media.MIME_TYPE, VIDEO_MIME)
+-                    put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/BitChord")
++                    put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/Resonance Prism")
+                     put(MediaStore.Video.Media.IS_PENDING, 1)
+                 }
+                 val uri: Uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+@@ -528,7 +528,7 @@ internal suspend fun saveVideoToGallery(context: Context, video: File, label: St
+                 }
+             } else {
+                 @Suppress("DEPRECATION")
+-                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "BitChord")
++                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "Resonance Prism")
+                 dir.mkdirs()
+                 video.copyTo(File(dir, name), overwrite = true)
+             }
+diff --git a/app/src/main/java/com/music/bitchord/ui/replay/ReplayPoster.kt b/app/src/main/java/com/music/bitchord/ui/replay/ReplayPoster.kt
+index e3868722..a8d1169d 100644
+--- a/app/src/main/java/com/music/bitchord/ui/replay/ReplayPoster.kt
++++ b/app/src/main/java/com/music/bitchord/ui/replay/ReplayPoster.kt
+@@ -406,11 +406,11 @@ private fun drawHeader(
+     val brand = type.heading(46f, 0xE6FFFFFF.toInt()).apply {
+         textAlign = Paint.Align.RIGHT
+     }
+-    canvas.drawText("BitChord", POSTER_W - MARGIN, 132f, brand)
++    canvas.drawText("Resonance Prism", POSTER_W - MARGIN, 132f, brand)
+     // The mark, to the left of the word, exactly as the story header and the
+     // card carry it. Without it the one artefact of this app that ends up in
+     // somebody else's chat was the only place the logo didn't appear.
+-    val wordWidth = brand.measureText("BitChord")
++    val wordWidth = brand.measureText("Resonance Prism")
+     drawLogo(canvas, context, POSTER_W - MARGIN - wordWidth - LOGO_GAP, 132f)
+ 
+     val credit = listOfNotNull(
+diff --git a/app/src/main/java/com/music/bitchord/ui/replay/ReplayShareSheet.kt b/app/src/main/java/com/music/bitchord/ui/replay/ReplayShareSheet.kt
+index 909a3565..29bfbe15 100644
+--- a/app/src/main/java/com/music/bitchord/ui/replay/ReplayShareSheet.kt
++++ b/app/src/main/java/com/music/bitchord/ui/replay/ReplayShareSheet.kt
+@@ -365,7 +365,7 @@ internal suspend fun saveToGallery(
+     context: Context,
+     bitmap: Bitmap,
+     label: String,
+-    prefix: String = "bitchord-replay",
++    prefix: String = "Resonance-Prism-replay",
+ ): Boolean = withContext(Dispatchers.IO) {
+     val name = "$prefix-${label.replace(' ', '-').lowercase(Locale.ROOT)}.png"
+     runCatching {
+@@ -375,7 +375,7 @@ internal suspend fun saveToGallery(
+             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                 put(
+                     MediaStore.Images.Media.RELATIVE_PATH,
+-                    "${Environment.DIRECTORY_PICTURES}/BitChord",
++                    "${Environment.DIRECTORY_PICTURES}/Resonance Prism",
+                 )
+             }
+         }
+diff --git a/app/src/main/java/com/music/bitchord/ui/replay/ReplayStories.kt b/app/src/main/java/com/music/bitchord/ui/replay/ReplayStories.kt
+index 12cb339c..7a7c70d5 100644
+--- a/app/src/main/java/com/music/bitchord/ui/replay/ReplayStories.kt
++++ b/app/src/main/java/com/music/bitchord/ui/replay/ReplayStories.kt
+@@ -421,7 +421,7 @@ private fun StoryChrome(
+             )
+             Spacer(Modifier.width(7.dp))
+             Text(
+-                text = "BitChord",
++                text = "Resonance Prism",
+                 style = MaterialTheme.typography.titleMedium,
+                 fontWeight = FontWeight.W700,
+                 color = Color.White.copy(alpha = 0.9f),
+diff --git a/app/src/main/java/com/music/bitchord/ui/replay/year/ReplayYearStories.kt b/app/src/main/java/com/music/bitchord/ui/replay/year/ReplayYearStories.kt
+index 2cd1a1a8..3984b66c 100644
+--- a/app/src/main/java/com/music/bitchord/ui/replay/year/ReplayYearStories.kt
++++ b/app/src/main/java/com/music/bitchord/ui/replay/year/ReplayYearStories.kt
+@@ -451,7 +451,7 @@ private fun YearChrome(
+             )
+             Spacer(Modifier.width(7.dp))
+             Text(
+-                text = "BitChord",
++                text = "Resonance Prism",
+                 style = MaterialTheme.typography.titleMedium,
+                 fontWeight = FontWeight.W700,
+                 color = Color.White.copy(alpha = 0.9f),
+diff --git a/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt b/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt
+index 695fda54..0caacd17 100644
+--- a/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt
++++ b/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt
+@@ -697,7 +697,7 @@ fun SettingsScreen(
+                     title = exportDownloadsTitle,
+                     checked = exportDownloads,
+                     onCheckedChange = AppSettings::setExportDownloads,
+-                    subtitle = "Music/BitChord".takeIf { exportDownloads },
++                    subtitle = "Music/Resonance Prism".takeIf { exportDownloads },
+                 )
+             }
+             val syncPlaylistsTitle = stringResource(R.string.sync_downloaded_playlists)
+@@ -2442,19 +2442,23 @@ fun SettingsScreen(
+         if (section == null && searchQuery.isBlank()) {
+         Text(
+             text = buildAnnotatedString {
+-                append("bitchord $version  ")
++                append("Resonance Prism $version  ")
+                 val linkStyles = TextLinkStyles(
+                     style = SpanStyle(
+                         color = MaterialTheme.colorScheme.primary,
+                         textDecoration = TextDecoration.Underline,
+                     ),
+                 )
++                withLink(LinkAnnotation.Url("https://github.com/williamkery2009/Mochy-Music-bitchord/tree/resonance-prism", linkStyles)) {
++                    append("William Kery")
++                }
++                append("\n")
+                 withLink(LinkAnnotation.Url("https://github.com/kushagrasinghx/BitChord", linkStyles)) {
+-                    append("GitHub")
++                    append("BitChord GitHub")
+                 }
+                 append("  ")
+                 withLink(LinkAnnotation.Url("https://github.com/kushagrasinghx", linkStyles)) {
+-                    append("Developer")
++                    append("Kushagra Singh")
+                 }
+                 append("  ")
+                 withLink(LinkAnnotation.Url("https://discord.gg/pDdKfrdHY6", linkStyles)) {
+@@ -2467,7 +2471,7 @@ fun SettingsScreen(
+                 append("\n~YouTube Music & Listen Together Backend")
+                 append("\n")
+                 withLink(LinkAnnotation.Url("https://github.com/williamkery2009/Mochy-Music-bitchord/blob/resonance-prism/resonance/README.md", linkStyles)) {
+-                    append("Resonance guide · williamkery2009")
++                    append("Resonance Prism guide · williamkery2009")
+                 }
+                 append("\n")
+                 withLink(LinkAnnotation.Url("https://github.com/realidkroo/Mochy-Music", linkStyles)) {
