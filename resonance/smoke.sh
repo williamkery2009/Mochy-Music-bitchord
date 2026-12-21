@@ -118,3 +118,64 @@ adb shell am start -a android.settings.APPLICATION_DETAILS_SETTINGS -d package:"
 sleep 4
 adb exec-out screencap -p >proof/$1/icon.png
 adb shell am force-stop "$app"
+
+# One-time README captures, isolated from the playback assertions above.
+# Only screenshots and session state go in the proof directory.
+set +e
+(
+  set -eu
+  out="proof/$1"
+  tmp=$(mktemp -d)
+  trap 'adb shell am force-stop "$app"; adb shell rm -f /sdcard/Music/Preview.m4a; rm -rf "$tmp"' EXIT
+  capture() {
+    adb exec-out screencap -p >"$out/$1.png"
+    adb shell dumpsys media_session | grep -E 'state=PlaybackState|metadata: size=' >"$out/$1.txt" || :
+  }
+  adb shell am start -n "$app/com.music.bitchord.MainActivity"
+  sleep 9
+  adb shell input keyevent KEYCODE_MEDIA_PAUSE
+  adb shell am start -a android.intent.action.VIEW -d 'https://music.youtube.com/watch?v=fHI8X4OXluQ' -p "$app"
+  sleep 19
+  adb shell am start -n "$app/com.music.bitchord.MainActivity" --ez bitchord.openPlayer true
+  sleep 6
+  capture track
+  sleep 8
+  capture track2
+  adb shell input tap 575 1350
+  sleep 3
+  capture queue
+  adb shell input tap 140 1350
+  sleep 5
+  capture words
+  adb shell am force-stop "$app"
+
+  # Official 30-second preview, Apple Music track 1499378607 (After Hours).
+  curl --retry 2 -fsSL --max-time 30 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/19/d6/60/19d660ff-e3a9-8377-15a3-ce4b28e89cac/mzaf_18422426156481158187.plus.aac.p.m4a' -o "$tmp/clip.m4a"
+  curl --retry 2 -fsSL --max-time 30 'https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/6f/bc/e6/6fbce6c4-c38c-72d8-4fd0-66cfff32f679/20UMGIM12176.rgb.jpg/800x800bb.jpg' -o "$tmp/cover.jpg"
+  ffmpeg -loglevel error -i "$tmp/clip.m4a" -i "$tmp/cover.jpg" -map 0:a -map 1:v -c copy -disposition:v:0 attached_pic -metadata title='Blinding Lights' -metadata artist='The Weeknd' -metadata album='After Hours' "$tmp/Preview.m4a"
+  adb push "$tmp/Preview.m4a" /sdcard/Music/Preview.m4a
+  adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Music/Preview.m4a
+  sleep 4
+  adb shell am start -n "$app/com.music.bitchord.MainActivity"
+  sleep 8
+  adb shell am start -a android.intent.action.VIEW -d file:///sdcard/Music/Preview.m4a -t audio/mp4 -p "$app"
+  sleep 4
+  adb shell am start -n "$app/com.music.bitchord.MainActivity" --ez bitchord.openPlayer true
+  sleep 4
+  capture preview
+  sleep 4
+  capture preview2
+  adb shell input tap 575 1350
+  sleep 2
+  capture previewqueue
+  adb shell input tap 140 1350
+  sleep 3
+  capture previewlyrics
+  adb shell input tap 140 1350
+  sleep 2
+  adb shell input swipe 360 120 360 1420 450
+  sleep 2
+  capture previewhome
+)
+if [ "$?" -ne 0 ]; then echo "::warning::Optional screenshot capture unavailable"; fi
+set -e
