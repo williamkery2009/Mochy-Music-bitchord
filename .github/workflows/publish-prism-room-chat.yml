@@ -1,0 +1,71 @@
+name: Publish verified Prism room chat
+on:
+  push:
+    branches: [publish-prism-room-chat]
+    paths: ['.github/workflows/publish-prism-room-chat.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'williamkery2009/Resonance-Prism'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Verify the tested APKs and upgrade compatibility
+        run: |
+          set -euo pipefail
+          gh run download 50790714267 --repo "$GITHUB_REPOSITORY" -n Resonance-arm64 -n Resonance-universal
+          mv Resonance-arm64/Resonance-Prism-arm64-v8a.apk Resonance-Prism-arm64.apk
+          mv Resonance-universal/Resonance-Prism-universal.apk Resonance-Prism-universal.apk
+          cat > SHA256SUMS.txt <<'SUMS'
+          c8a3cf5a257ba855ff8a13d1ea19a41dcc0581508abf3214d81fd0258b6f0f3d  Resonance-Prism-arm64.apk
+          2cba796556ff87addd28c54f7542d07643fe7a94185113a2c85aa038cb92781c  Resonance-Prism-universal.apk
+          SUMS
+          sha256sum -c SHA256SUMS.txt
+          gh release download prism-v0.9.0 --repo "$GITHUB_REPOSITORY" -p Resonance-Redmi13-ThetaC.apk -O previous.apk
+          echo '93401cca798a95fbe64ce0182d016f9706dff2925dcf4c7141d5b2726df8ec34  previous.apk' | sha256sum -c -
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          cert() { "$tools/apksigner" verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p'; }
+          old=$(cert previous.apk)
+          arm=$(cert Resonance-Prism-arm64.apk)
+          all=$(cert Resonance-Prism-universal.apk)
+          test -n "$old" && test -n "$arm" && test "$arm" = "$all"
+          for apk in Resonance-Prism-arm64.apk Resonance-Prism-universal.apk; do
+            "$tools/aapt" dump badging "$apk" > info.txt
+            grep -F "package: name='app.williamkery.resonance.prism' versionCode='47' versionName='0.9.0-prism'" info.txt
+          done
+          if [[ "$old" != "$arm" ]]; then
+            echo 'UPDATE_SIGNER_MISMATCH=1' >> "$GITHUB_ENV"
+          else
+            echo 'UPDATE_SIGNER_MISMATCH=0' >> "$GITHUB_ENV"
+          fi
+      - name: Publish verified Prism assets
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 3 --max-time 75 https://prism-together-wk.onrender.com/healthz | jq -e '.ok == true and .prismChat == 2' >/dev/null
+          cat > notes.md <<'NOTES'
+          **Resonance Prism for Android** · 0.9.0-prism, secure-chat revision
+
+          - Start an invite-only chat in Listen Together. Each Prism guest gets a separate, one-time chat code. Codes expire after five minutes.
+          - Chat identifies each sender by their own session. Chat names are assigned by the host, not verified Google identities.
+          - Listening and shared queues still use BitChord. Friends on official BitChord can join playback; chat is Prism-only. An old Prism chat build cannot join the new relay.
+
+          Download **Resonance-Prism-arm64.apk** for most modern Android phones, or **Resonance-Prism-universal.apk** if unsure. Choose one.
+
+          NOTES
+          if [[ "$UPDATE_SIGNER_MISMATCH" == 1 ]]; then
+            echo '**Upgrading from the previous GitHub release?** The signing certificates differ, so Android will not install this over that build. Export your data first in **Settings → Backup and Restore → Export data**. Keep the old install unless you have confirmed your backup; downloaded audio is not included.' >> notes.md
+          else
+            echo '**Before updating:** Export your data under **Settings → Backup and Restore**. The APK signing certificate matches the previous GitHub release.' >> notes.md
+          fi
+          cat >> notes.md <<'NOTES'
+
+          [Android build and emulator tests](https://github.com/williamkery2009/Resonance-Prism/actions/runs/50790714267) · [Chat server tests](https://github.com/williamkery2009/Resonance-Prism/actions/runs/50790714317) · [How to use room chat](https://github.com/williamkery2009/Resonance-Prism/blob/73ed4956762918138fa2aeed312d85bfce3f5539/resonance/rooms/README.md)
+
+          Built on [Mochy Music by realidkroo](https://github.com/realidkroo/Mochy-Music) and [BitChord by Kushagra Singh](https://github.com/kushagrasinghx/BitChord). [Full credits](https://github.com/williamkery2009/Resonance-Prism#credits-and-licenses)
+          NOTES
+          gh release create prism-v0.9.0-room-chat --repo "$GITHUB_REPOSITORY" --target 73ed4956762918138fa2aeed312d85bfce3f5539 --title "Resonance Prism 0.9.0 · Invite-only room chat" --notes-file notes.md --latest Resonance-Prism-arm64.apk Resonance-Prism-universal.apk SHA256SUMS.txt
+          gh release view prism-v0.9.0-room-chat --repo "$GITHUB_REPOSITORY" --json url,isDraft,assets --jq '{url,isDraft,assets:[.assets[]|{name,state,size}]}'
