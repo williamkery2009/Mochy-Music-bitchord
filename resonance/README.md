@@ -11,6 +11,14 @@
 - **Stereo vocal reduction** in Playback settings runs without a model. It attenuates the center of stereo audio by up to about 12 dB and preserves the side signal. Centered instruments may also become quieter. Turn off Karaoke and use processed playback for this effect. Mono, multichannel and direct bit-perfect paths bypass it.
 - **Output limits** still apply. The standard FFmpeg E-AC-3 decoder plays the channel bed. The separate OpenJOC path below handles compatible object streams. True bit-perfect output, DAC controls, display rates and hardware-specific Android APIs depend on the phone and connected device. Account and provider requirements remain in effect.
 
+### Personal tunes
+
+**Listeners** can open Request a tune from Settings or Equalizer. The request opens a draft addressed to William. Sending it shares your email address and the details you enter with the maintainer. The app does not upload a library, credentials, listening history or device identifiers. Replies are manual. You can copy the request into another email client if needed.
+
+**To reply** open Equalizer, select Manual and adjust the seven sliders. Choose **Request a tune → Share manual EQ → Copy code**. Paste the code into your reply. Only manual EQ gains are shared, so mention any recommended USB or spatial settings separately.
+
+An example flat curve is `RP1:0,0,0,0,0,0,0`. Values are dB at 60, 150, 400, 1000, 2500, 6000 and 14000 Hz, limited to ±12 dB and rounded to hundredths. Review imported gains at low volume. Applying a valid code enables Manual EQ and saves one previous curve, mode and on/off setting. Later imports replace the undo point. A tune stays in effect across restarts and output changes until you change or disable EQ. Bit-perfect playback bypasses it.
+
 ### Redmi 13 5G
 
 The performance preset runs once on model 2406ERN9CI or Redmi 13 5G. It requests the supported display rate nearest 120 Hz, enables High Performance, Liquid Glass, progressive blur, lyric blur and blending, and selects four-thread AutoMix analysis. Settings remain editable. Android may limit refresh rate or CPU speed under heat or battery restrictions.
@@ -41,7 +49,7 @@ OpenJOC uses Apache 2.0. Copyright University of York for SADIE II. The APK incl
 
 ### Building this branch
 
-Run `bash resonance/build.sh` from the repository root with JDK 17, Android SDK, NDK, CMake, NASM, readelf and stable Rust 1.89+ with rustup. The root Android project builds Mochy separately. The Resonance script checks out official BitChord at `7fea3d11b6e76d142ff78ce36fd24034c820cac0`, applies `official-1.11.1.patch` followed by `redmi.patch` `objects.patch`, `playback-fix.patch`, `connect-isolation.patch` `voicing.patch` and `theta.patch`, builds OpenJOC, copies the spatial renderer, builds the emulator decoder and assembles the Android release under `build/out`. Earlier patches below are historical. Do not apply them again.
+Run `bash resonance/build.sh` from the repository root with JDK 17, Android SDK, NDK, CMake, NASM, readelf and stable Rust 1.89+ with rustup. The root Android project builds Mochy separately. The Resonance script checks out official BitChord at `7fea3d11b6e76d142ff78ce36fd24034c820cac0`, applies `official-1.11.1.patch` followed by `redmi.patch` `objects.patch`, `playback-fix.patch`, `connect-isolation.patch` `voicing.patch` `theta.patch` and `tunes.patch`, builds OpenJOC, copies the spatial renderer, builds the emulator decoder and assembles the Android release under `build/out`. Earlier patches below are historical. Do not apply them again.
 
 The package remains `app.williamkery.resonance.prism`. CI uses temporary debug signing keys. If Android reports a signature mismatch, back up your library before uninstalling. An uninstall clears local history and preferences.
 

@@ -1,0 +1,272 @@
+diff --git a/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt b/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt
+index 084bc987..49bbc341 100644
+--- a/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt
++++ b/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt
+@@ -578,6 +578,36 @@ object AppSettings {
+      * and lose nothing.
+      */
+     val equalizerEnabled = MutableStateFlow(false)
++    private const val PREVIOUS_TUNE = "prism.previous.eq"
++    val previousTune = MutableStateFlow<String?>(null)
++
++    fun applyTune(bands: List<Float>) {
++        val before = listOf(equalizerEnabled.value.toString(), equalizerMode.value.name,
++            equalizerBands.value.joinToString(",")).joinToString("|")
++        writeTune(bands, EqualizerMode.MANUAL, true, before)
++    }
++
++    fun restoreTune() {
++        val parts = previousTune.value?.split('|') ?: return
++        if (parts.size != 3) return
++        val enabled = parts[0].toBooleanStrictOrNull() ?: return
++        val mode = EqualizerMode.entries.firstOrNull { it.name == parts[1] } ?: return
++        val bands = parts[2].split(',').map { it.toFloatOrNull() ?: return }
++        writeTune(bands, mode, enabled, null)
++    }
++
++    private fun writeTune(bands: List<Float>, mode: EqualizerMode, enabled: Boolean, before: String?) {
++        if (bands.size != EqLayout.MANUAL_COUNT ||
++            bands.any { !it.isFinite() || it !in -EqLayout.MANUAL_RANGE_DB..EqLayout.MANUAL_RANGE_DB }) return
++        prefs.edit().putString(PREVIOUS_TUNE, before)
++            .putString(KEY_EQ_BANDS, bands.joinToString(","))
++            .putString(KEY_EQ_MODE, mode.name).putBoolean(KEY_EQ_ENABLED, enabled).apply()
++        previousTune.value = before
++        equalizerBands.value = bands
++        equalizerPreset.value = EqualizerPreset.matching(bands)
++        equalizerMode.value = mode
++        equalizerEnabled.value = enabled
++    }
+ 
+     /** Which tab is driving it. */
+     val equalizerMode = MutableStateFlow(EqualizerMode.DYNAMIC)
+@@ -1405,6 +1435,7 @@ object AppSettings {
+         mochyRoom.value = prefs.getBoolean("mochyRoom", false)
+         com.music.bitchord.playback.audio.MochySwitches.room = mochyRoom.value
+         spatialAudio.value = prefs.getBoolean(KEY_SPATIAL_AUDIO, false)
++        previousTune.value = prefs.getString(PREVIOUS_TUNE, null)
+         equalizerEnabled.value = prefs.getBoolean(KEY_EQ_ENABLED, false)
+         equalizerMode.value = runCatching {
+             EqualizerMode.valueOf(prefs.getString(KEY_EQ_MODE, null) ?: EqualizerMode.DYNAMIC.name)
+diff --git a/app/src/main/java/com/music/bitchord/playback/TuneCode.kt b/app/src/main/java/com/music/bitchord/playback/TuneCode.kt
+new file mode 100644
+index 00000000..de8e6aed
+--- /dev/null
++++ b/app/src/main/java/com/music/bitchord/playback/TuneCode.kt
+@@ -0,0 +1,30 @@
++package com.music.bitchord.playback
++
++import kotlin.math.roundToInt
++
++/** No executable payload, file access, account or network lookup. Gains in dB. */
++internal object TuneCode {
++    private val number = Regex("""[+-]?[0-9]{1,2}(?:\.[0-9]{1,2})?""")
++    fun parse(raw: String): List<Float>? {
++        if (raw.length > 96) return null
++        val text = raw.trim()
++        if (!text.startsWith("RP1:", ignoreCase = true)) return null
++        val parts = text.drop(4).split(',')
++        if (parts.size != EqLayout.MANUAL_COUNT) return null
++        return parts.map {
++            val s = it.trim()
++            if (!number.matches(s)) return null
++            val gain = s.toFloatOrNull() ?: return null
++            if (!gain.isFinite() || gain !in -EqLayout.MANUAL_RANGE_DB..EqLayout.MANUAL_RANGE_DB) return null
++            gain
++        }
++    }
++
++    fun encode(bands: List<Float>): String {
++        require(bands.size == EqLayout.MANUAL_COUNT)
++        return bands.joinToString(",", prefix = "RP1:") {
++            require(it.isFinite() && it in -EqLayout.MANUAL_RANGE_DB..EqLayout.MANUAL_RANGE_DB)
++            ((it * 100).roundToInt() / 100f).toString().removeSuffix(".0")
++        }
++    }
++}
+diff --git a/app/src/main/java/com/music/bitchord/ui/screens/EqualizerScreen.kt b/app/src/main/java/com/music/bitchord/ui/screens/EqualizerScreen.kt
+index 660bb1c7..587c35cc 100644
+--- a/app/src/main/java/com/music/bitchord/ui/screens/EqualizerScreen.kt
++++ b/app/src/main/java/com/music/bitchord/ui/screens/EqualizerScreen.kt
+@@ -135,6 +135,8 @@ fun EqualizerScreen(
+             )
+         }
+ 
++        SettingsGroup { PersonalTuneRow() }
++
+         // Off, the whole apparatus below reads as unavailable rather than
+         // merely idle. Each control is told so itself rather than having its
+         // touches swallowed by a layer above: the pad and the faders all claim
+diff --git a/app/src/main/java/com/music/bitchord/ui/screens/PersonalTune.kt b/app/src/main/java/com/music/bitchord/ui/screens/PersonalTune.kt
+new file mode 100644
+index 00000000..31cfae56
+--- /dev/null
++++ b/app/src/main/java/com/music/bitchord/ui/screens/PersonalTune.kt
+@@ -0,0 +1,154 @@
++package com.music.bitchord.ui.screens
++
++import android.content.ClipData
++import android.content.ClipboardManager
++import android.content.Context
++import android.content.Intent
++import android.net.Uri
++import android.widget.Toast
++import androidx.compose.foundation.layout.*
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.verticalScroll
++import androidx.compose.material3.*
++import androidx.compose.runtime.*
++import androidx.compose.runtime.saveable.rememberSaveable
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.unit.dp
++import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import com.music.bitchord.data.settings.AppSettings
++import com.music.bitchord.playback.EqLayout
++import com.music.bitchord.playback.TuneCode
++import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
++import com.music.bitchord.ui.icons.SfIcons
++
++private const val TUNE_ADDRESS = "williamkery2009@gmail.com"
++
++private fun copyTuneText(context: Context, text: String) {
++    val clipboard = context.getSystemService(ClipboardManager::class.java)
++    if (clipboard != null) {
++        clipboard.setPrimaryClip(ClipData.newPlainText("Resonance Prism", text))
++        Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
++    }
++}
++
++@Composable
++internal fun PersonalTuneRow() {
++    var page by rememberSaveable { mutableStateOf(0) }
++    val context = LocalContext.current
++    val saved by AppSettings.previousTune.collectAsStateWithLifecycle()
++    val bands by AppSettings.equalizerBands.collectAsStateWithLifecycle()
++    val direct by BitPerfectOutput.ready.collectAsStateWithLifecycle()
++    SettingsRow(
++        icon = SfIcons.Tune,
++        title = "Request a tune",
++        subtitle = "Email William, apply a reply or share your manual EQ",
++        onClick = { page = 1 },
++    )
++    if (page == 0) return
++    var phone by rememberSaveable { mutableStateOf("") }
++    var gear by rememberSaveable { mutableStateOf("") }
++    var preference by rememberSaveable { mutableStateOf("") }
++    var reference by rememberSaveable { mutableStateOf("") }
++    var code by rememberSaveable { mutableStateOf("") }
++    var missingMail by rememberSaveable { mutableStateOf(false) }
++    val ready = phone.isNotBlank() && gear.isNotBlank() && preference.isNotBlank()
++    val request = buildString {
++        appendLine("Hi William, could you make a personal tune for my setup?")
++        appendLine("Phone: " + phone.trim())
++        appendLine("Earphones and connection: " + gear.trim())
++        appendLine("Sound preferences: " + preference.trim())
++        if (reference.isNotBlank()) appendLine("Reference song or settings: " + reference.trim())
++        append("Please reply with a Resonance Prism tune code. Thanks!")
++    }
++    val parsed = remember(code) { TuneCode.parse(code) }
++    val outgoing = remember(bands) { runCatching { TuneCode.encode(bands) }.getOrNull() }
++    fun back() { page = if (page == 1) 0 else 1 }
++    AlertDialog(
++        onDismissRequest = { back() },
++        title = { Text(when (page) {
++            2 -> "Request a tune"
++            3 -> "Apply a tune"
++            4 -> "Share manual EQ"
++            5 -> "Restore previous EQ?"
++            else -> "Personal tunes"
++        }) },
++        text = {
++            key(page) {
++                Column(
++                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
++                    verticalArrangement = Arrangement.spacedBy(10.dp),
++                ) {
++                    when (page) {
++                        1 -> {
++                            Text("Tell William what you listen with and what you want to change. He can reply by email with a seven-band EQ code.")
++                            Button(onClick = { page = 2 }, modifier = Modifier.fillMaxWidth()) { Text("Request a tune") }
++                            OutlinedButton(onClick = { page = 3 }, modifier = Modifier.fillMaxWidth()) { Text("Apply a tune code") }
++                            TextButton(onClick = { page = 4 }) { Text("Share manual EQ") }
++                            if (saved != null) TextButton(onClick = { page = 5 }) { Text("Restore previous EQ") }
++                        }
++                        2 -> {
++                            Text("To $TUNE_ADDRESS")
++                            Text("Only the details you enter below go into the draft. Review and send it in your email app.")
++                            OutlinedTextField(phone, { phone = it.take(80) }, singleLine = true,
++                                label = { Text("Phone model") })
++                            OutlinedTextField(gear, { gear = it.take(120) }, singleLine = true,
++                                label = { Text("Earphones and connection") }, placeholder = { Text("Conch Theta C, USB-C") })
++                            OutlinedTextField(preference, { preference = it.take(400) }, maxLines = 5,
++                                label = { Text("What should change?") }, placeholder = { Text("Clearer vocals and less sharp treble") })
++                            OutlinedTextField(reference, { reference = it.take(160) }, maxLines = 3,
++                                label = { Text("Song or settings (optional)") })
++                            if (missingMail) Text("Couldn’t open email. Copy the request and send it to the address above.")
++                            TextButton(enabled = ready, onClick = { copyTuneText(context, "To: $TUNE_ADDRESS\n\n$request") }) {
++                                Text("Copy request")
++                            }
++                        }
++                        3 -> {
++                            OutlinedTextField(code, { code = it }, label = { Text("Paste RP1 code") },
++                                maxLines = 4, isError = code.isNotBlank() && parsed == null)
++                            if (parsed != null) {
++                                Text(parsed.mapIndexed { i, db ->
++                                    "${EqLayout.MANUAL_BANDS_HZ[i].toInt()} Hz    ${if (db > 0) "+" else ""}$db dB"
++                                }.joinToString("\n"))
++                                Text("This turns on Manual EQ for all processed outputs. Your previous EQ can be restored. Start with low volume.")
++                            } else if (code.isNotBlank()) Text("Paste just the RP1 code with seven gains from −12 to +12 dB.")
++                            if (direct) Text("Bit-perfect playback bypasses EQ. Switch it off to hear the tune.")
++                        }
++                        4 -> {
++                            Text("Adjust Equalizer → Manual first. Copy the code below and send it in your reply. It contains only the seven slider values.")
++                            Text(outgoing ?: "Reset the manual sliders before sharing.")
++                            Text("The tone pad, balance, USB profile and spatial effects are excluded.")
++                        }
++                        5 -> Text("This replaces your current manual sliders, EQ mode and on/off setting with the ones saved before your last import.")
++                    }
++                }
++            }
++        },
++        dismissButton = { if (page != 1) TextButton(onClick = { back() }) { Text("Back") } },
++        confirmButton = {
++            when (page) {
++                2 -> TextButton(enabled = ready, onClick = {
++                    val uri = Uri.parse("mailto:$TUNE_ADDRESS?subject=" +
++                        Uri.encode("Resonance Prism tune request") + "&body=" + Uri.encode(request))
++                    try {
++                        context.startActivity(Intent(Intent.ACTION_SENDTO, uri))
++                        missingMail = false
++                    } catch (_: android.content.ActivityNotFoundException) { missingMail = true }
++                      catch (_: SecurityException) { missingMail = true }
++                }) { Text("Open email") }
++                3 -> TextButton(enabled = parsed != null, onClick = {
++                    if (parsed != null) {
++                        AppSettings.applyTune(parsed)
++                        page = 0
++                        Toast.makeText(context, if (direct) "EQ saved. Bit-perfect bypasses EQ." else "Personal EQ applied", Toast.LENGTH_SHORT).show()
++                    }
++                }) { Text("Apply EQ") }
++                4 -> TextButton(enabled = outgoing != null, onClick = {
++                    outgoing?.let { copyTuneText(context, it) }
++                }) { Text("Copy code") }
++                5 -> TextButton(onClick = { AppSettings.restoreTune(); page = 0 }) { Text("Restore") }
++                else -> TextButton(onClick = { page = 0 }) { Text("Done") }
++            }
++        },
++    )
++}
+diff --git a/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt b/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt
+index 22293a8c..695fda54 100644
+--- a/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt
++++ b/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt
+@@ -1375,6 +1375,9 @@ fun SettingsScreen(
+             // Dolby or Dirac panel has something BitChord cannot reproduce and
+             // keeps its row — but one level in, at the foot of the equaliser
+             // screen, rather than as a second equaliser entry alongside ours.
++            row("Request a tune", "personal tunes", "tune code", "custom EQ", "William") {
++                PersonalTuneRow()
++            }
+             val equalizerTitle = stringResource(R.string.equalizer)
+             row(equalizerTitle, "eq", "bass", "treble") {
+                 BypassedByBitPerfect(bitPerfectReady) {

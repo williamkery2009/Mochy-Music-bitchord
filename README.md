@@ -17,6 +17,14 @@ I started Resonance Prism because I wanted my home screen to reflect what I actu
 | Karaoke | Enable Karaoke in Playback settings, then tap the mic in Lyrics. On Redmi 13 5G, stereo vocal reduction keeps the vocals slider available when full separation falls behind. |
 | Headphone audio | Check the audio pipeline to see whether a compatible object mix is playing through the virtual 7.1.4 headphone renderer. |
 
+## Request a personal tune
+
+Open **Settings → Request a tune** or find the same option in **Equalizer**. Describe your phone, earphones, connection and what you want to hear differently. Add a reference song if you like. Tap **Open email**, review the draft and send it to William. If you use webmail, **Copy request** includes the address and message.
+
+When you receive a reply, copy just the `RP1:` code. Open **Request a tune → Apply a tune code**, check the seven gains and tap **Apply EQ**. The tune applies to all processed outputs. Bit-perfect output bypasses it. Use **Restore previous EQ** to undo the last import.
+
+[How to create and share a tune](resonance/README.md#personal-tunes)
+
 ## My listening setup
 
 I tune this fork for the **Redmi 13 5G** and **Portronics Conch Theta C** USB-C earphones. Here’s where I’d start on that setup.
