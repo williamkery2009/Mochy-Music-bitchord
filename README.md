@@ -1,114 +1,54 @@
-<div align="center">
-
-<img src="resonance/art/cover.webp" width="100%" alt="Resonance Prism, an open-source Android music player by William Kery">
-
-**[William Kery](https://github.com/williamkery2009) · Developer and maintainer · [@williamkery2009](https://github.com/williamkery2009)**
-
-[![Releases](https://img.shields.io/github/v/release/williamkery2009/Resonance-Prism?color=9346dd&label=Latest%20release&style=flat-square)](https://github.com/williamkery2009/Resonance-Prism/releases/latest)
-[![Android build and emulator checks](https://github.com/williamkery2009/Resonance-Prism/actions/workflows/resonance.yml/badge.svg?branch=resonance-prism)](https://github.com/williamkery2009/Resonance-Prism/actions/workflows/resonance.yml?query=branch%3Aresonance-prism)
-[![License](https://img.shields.io/badge/license-GPLv3-22796b?style=flat-square)](LICENSE)
-
-[**Download APK**](https://github.com/williamkery2009/Resonance-Prism/releases/latest) · [Install a preview](#install-on-android) · [Request a tune](#request-a-personal-tune) · [Audio guide](resonance/README.md) · [Build](#build-from-source)
-
-</div>
-
-**Resonance Prism** is a free Android music player that builds Home around your listening history. Switch sources mid-queue, blend tracks with AutoMix and share a seven-band EQ tune in a single line.
-
-I started this fork on a Redmi 13 5G with a pair of USB-C earphones. I wanted to find more songs like the ones I keep replaying and compare two versions of a track without losing what’s up next.
-
 <p align="center">
-  <img src="resonance/art/screens.webp" width="100%" alt="Android screenshots showing the welcome screen, Home before the first listen and lossless local playback with a waveform">
-  <br>
-  <sub>Captured on the Android emulator during <a href="https://github.com/williamkery2009/Resonance-Prism/actions/runs/50717659992">build c192ec3</a>. The player is using a local test track.</sub>
+  <img src="resonance/art/record.webp" width="100%" alt="Resonance Prism — a glass record catching light along its grooves">
 </p>
 
-> **Looking for the source?** [Resonance Prism](https://github.com/williamkery2009/Resonance-Prism/tree/resonance-prism) lives on the `resonance-prism` branch. The `main` branch contains the original Mochy project. [Read the original guide](https://github.com/williamkery2009/Resonance-Prism/blob/483fca24dc3ed8040af360103171cd839e2f8eec/README.md).
+<p align="center">
+  A free, open-source music player for Android.<br>
+  A student project by <a href="https://github.com/williamkery2009"><strong>William Kery</strong></a>
+</p>
 
-## Install on Android
+<p align="center">
+  <a href="https://github.com/williamkery2009/Resonance-Prism/releases/latest"><strong>Download APK</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/williamkery2009/Resonance-Prism/actions/workflows/resonance.yml?query=branch%3Aresonance-prism">Preview builds</a> &nbsp; · &nbsp;
+  <a href="https://github.com/williamkery2009/Resonance-Prism/tree/resonance-prism/resonance">Source</a>
+</p>
 
-| Channel | Where to get it | Which file to open |
-| --- | --- | --- |
-| Published release | [GitHub Releases](https://github.com/williamkery2009/Resonance-Prism/releases/latest) | Download the APK in **Assets**. Check the release notes for included features. |
-| Development preview | [Resonance workflow on `resonance-prism`](https://github.com/williamkery2009/Resonance-Prism/actions/workflows/resonance.yml?query=branch%3Aresonance-prism) | Choose the commit you want and check that **release** passed. Sign in to GitHub, download the artifact and extract its ZIP. |
+I started working on Prism because my most played songs were a better description of my taste than anything I could put in a search bar. I wanted to open Home and find the next song I’d play on repeat.
 
-For a Redmi 13 5G, choose **Resonance-arm64** and open `Resonance-Prism-arm64-v8a.apk`. If you’re unsure which processor your phone uses, choose **Resonance-universal** and open `Resonance-Prism-universal.apk`.
+Prism is my fork of [Mochy Music](https://github.com/realidkroo/Mochy-Music) by realidkroo. The player, original logo and AutoMix come from [BitChord](https://github.com/kushagrasinghx/BitChord) by Kushagra Singh.
 
-> [!IMPORTANT]
-> Before replacing an existing installation, use **Settings → Backup and Restore → Export data** and save it outside the app. Preview builds use temporary signing keys. If Android rejects an update, check your backup before uninstalling. Restore settings and listening history after installation. Downloaded audio needs to be fetched again.
+## In the player
 
-## Start listening
+**Home** learns from recent plays and the songs you replay. To try it, play a few tracks from Search and refresh Home.
 
-| Feature | How to use it |
-| --- | --- |
-| Personal Home | Play a few songs from Search, then pull down to refresh Home. Replay history and recent listening guide the recommendations. |
-| Force Play | Open **Settings → Sources** while a song is playing. Choose an enabled source to restart the track there and keep the rest of the queue. |
-| AutoMix | Open the queue and turn on AutoMix. The player downloads analysis models for transitions between songs. |
-| Karaoke | Enable Karaoke in Playback settings, then tap the mic in Lyrics. On Redmi 13 5G, stereo vocal reduction keeps the vocals slider available when full separation falls behind. |
-| Headphone audio | Check the audio pipeline to see whether a compatible object mix is playing through the virtual 7.1.4 headphone renderer. |
+**The queue** stays in place when you switch sources with Force Play. Turn on AutoMix to blend one track into the next.
 
-## Request a personal tune
+**Listen Together** lets friends on Prism and BitChord share a queue. Sign in with YouTube Music, create a party and share the six-character code. [Room chat](resonance/rooms/README.md) opens automatically for Prism listeners in the preview.
 
-A listener can ask for a custom EQ curve by email. William replies manually with a short code. Both people can use the same APK.
-
-1. **Describe your setup.** In the preview, open **Settings → Request a tune** or find it in **Equalizer**. Enter your phone, headphones and connection. A specific detail like “the vocals disappear when the bass starts” helps. A reference song is optional.
-2. **Review the draft.** Select **Open email** to send it to [William Kery](mailto:williamkery2009@gmail.com). Nothing is sent until you send the email. For webmail, use **Copy request**.
-3. **Try the reply.** Copy only the `RP1:` code. Go to **Request a tune → Apply a tune code**, check the gains and tap **Apply EQ**. Start at low volume. **Restore previous EQ** undoes the last import.
-
-![Seven manual EQ bands from 60 Hz to 14 kHz with example gains of +2, +1, −1, 0, +2, +1 and 0 dB](resonance/art/bands.webp)
+**Personal tunes** are seven EQ settings you can share in a single line. In the preview, open **Settings → Request a tune** and tell me what you hear. I’ll send back a code you can try and undo.
 
 <details>
-<summary><strong>Try the illustrated curve or make your own code</strong></summary>
+<summary><strong>See the app</strong></summary>
 
-The seven values below match the sliders above, from bass to treble. This example demonstrates the format and is not calibrated for a particular headset.
+<img src="resonance/art/screens.webp" width="100%" alt="Prism on Android. Welcome, Home before the first play, and Now Playing with a local track.">
 
-```text
-RP1:2,1,-1,0,2,1,0
-```
-
-To make a reply, adjust **Equalizer → Manual**, then open **Request a tune → Share manual EQ → Copy code**. Only the seven gains travel with the code. Share any USB or spatial settings separately.
-
-[Read the code format, gain limits and restore behavior](resonance/README.md#personal-tunes)
-
-</details>
-
-## My listening setup
-
-I tune this fork for the **Redmi 13 5G** and **Portronics Conch Theta C** USB-C earphones. Here’s where I’d start on that setup.
-
-1. Connect the earphones and select **Conch Theta C → Balanced** in Settings.
-2. For supported Atmos mixes, turn on **Dolby Atmos** and **Headphone surround**. Turn off bit-perfect playback so the app can process the audio.
-3. Start with **Music** and **KU100** under **Atmos headphone sound**. Try **KEMAR** on the same chorus and reopen the track after changing the headphone model.
-
-The earphone presets are listening preferences. They haven’t been calibrated against an individual pair. The independent renderer needs compatible 48 kHz E-AC-3 JOC audio and has no Dolby certification.
-
-## Choose an audio path
-
-| What you want | Playback settings | What to check |
-| --- | --- | --- |
-| A custom listening profile | Use processed playback and apply a manual EQ code. | The curve stays active when you change outputs. |
-| Spatial audio over stereo earphones | Enable headphone surround for a compatible object mix. | Check the active renderer in the audio pipeline. A track badge alone only describes the source. |
-| Direct USB output | Choose bit-perfect playback on a compatible DAC. | This bypasses EQ and headphone processing. |
-
-<details>
-<summary><strong>Why does a song sound quieter in surround?</strong></summary>
-
-Different masters can have different levels. The renderer also reserves headroom when combining channels. Compare the same passage at a comfortable listening level and check the active source before changing the EQ.
+<sub>Android emulator · <a href="https://github.com/williamkery2009/Resonance-Prism/actions/runs/50717659992">Build c192ec3</a></sub>
 
 </details>
 
 <details>
-<summary><strong>Why is Home empty or showing songs in another language?</strong></summary>
+<summary><strong>Install a preview</strong></summary>
 
-Play a few tracks from Search, then refresh Home. Prism uses Replay history and recent plays to seed artist radios. Providers can still suggest songs in any language. Local file paths are excluded from online recommendations.
+Sign in to GitHub, open a successful [Resonance build](https://github.com/williamkery2009/Resonance-Prism/actions/workflows/resonance.yml?query=branch%3Aresonance-prism) and download **Resonance-arm64** or **Resonance-universal** if you’re unsure. Extract the ZIP and open the APK.
+
+**Back up before switching builds.** In **Settings → Backup and Restore → Export data**, save a copy outside Prism. Preview signing keys change, so Android may require you to uninstall the previous version. Downloaded music is excluded from backups.
 
 </details>
 
-## Build from source
+<details>
+<summary><strong>Build from source</strong></summary>
 
-[Browse the app patches](https://github.com/williamkery2009/Resonance-Prism/tree/resonance-prism/resonance) · [Read the build script](https://github.com/williamkery2009/Resonance-Prism/blob/resonance-prism/resonance/build.sh) · [Inspect emulator checks](https://github.com/williamkery2009/Resonance-Prism/blob/resonance-prism/.github/workflows/resonance.yml)
-
-
-The root Gradle project builds a different app. For Prism, use Python 3, JDK 17, Android SDK and NDK, CMake, NASM, readelf and Rust 1.89 or newer with rustup.
+Prism lives on the `resonance-prism` branch. Use the [build guide](resonance/README.md#building-this-branch) to set up the Android toolchain, then run the Prism build script.
 
 ```sh
 git clone --single-branch --branch resonance-prism https://github.com/williamkery2009/Resonance-Prism.git
@@ -116,18 +56,9 @@ cd Resonance-Prism
 bash resonance/build.sh
 ```
 
-The script writes APKs to `build/out/`. The Android package is `app.williamkery.resonance.prism`. See the [build guide](resonance/README.md#building-this-branch) for the source revision and patch order.
+The APKs appear in `build/out/`. The root Gradle project builds Mochy.
 
-### Verify a build
-
-[Build c192ec3](https://github.com/williamkery2009/Resonance-Prism/actions/runs/50717659992) passed all three jobs. On the emulator, playback switched between the two installed players without restarting either process. A synthetic object track also exercised the binaural renderer. These checks don’t measure headphone quality on a physical phone.
-
-
-1. Match the commit at the top of the Actions run to the revision you built. The **release** job verifies APK signatures, package ID and native libraries.
-2. Compare the extracted APK’s SHA-256 with the matching filename under **Check APK**. The ZIP has a different hash.
-3. Check the **phone** and **coexistence** emulator results separately. For a listening test, use the same track and output device each time.
-
-For a playback bug, include your Android version, output device, source and the steps that reproduce it. Remove account details and tokens from screenshots and logs.
+</details>
 
 ## Credits and licenses
 
