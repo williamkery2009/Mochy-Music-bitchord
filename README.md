@@ -20,14 +20,14 @@ Prism is my fork of [Mochy Music](https://github.com/realidkroo/Mochy-Music) by 
 ## In the player
 
 <p align="center">
-  <a href="resonance/art/screenshots/welcome.png"><img src="resonance/art/screenshots/welcome.png" width="31%" alt="Welcome to Resonance Prism on a blue and teal gradient"></a>
-  <a href="resonance/art/screenshots/home.png"><img src="resonance/art/screenshots/home.png" width="31%" alt="Home before the first play, with Focus and Love mood cards"></a>
-  <a href="resonance/art/screenshots/now-playing.png"><img src="resonance/art/screenshots/now-playing.png" width="31%" alt="Now Playing with a lossless test track and its waveform"></a>
+  <a href="resonance/art/screenshots/home.png"><img src="resonance/art/screenshots/home.png" width="31%" alt="Prism Home with Blinding Lights playing in the mini player"></a>
+  <a href="resonance/art/screenshots/now-playing.png"><img src="resonance/art/screenshots/now-playing.png" width="31%" alt="Blinding Lights by The Weeknd playing in Prism with After Hours artwork"></a>
+  <a href="resonance/art/screenshots/lyrics.png"><img src="resonance/art/screenshots/lyrics.png" width="31%" alt="Synchronized lyrics and playback controls for Blinding Lights"></a>
 </p>
 
 <p align="center">
-  <sub>Welcome &nbsp; · &nbsp; Home &nbsp; · &nbsp; Now Playing</sub><br>
-  <sub>Also captured on the <a href="https://github.com/williamkery2009/Resonance-Prism/actions/runs/50776497469">Android emulator</a> &nbsp; · &nbsp; <a href="resonance/art/screenshots/sign-in.png">YouTube sign-in</a> &nbsp; · &nbsp; <a href="resonance/art/screenshots/best-part.png">Best Part</a></sub>
+  <sub>Home &nbsp; · &nbsp; Now Playing &nbsp; · &nbsp; Lyrics</sub><br>
+  <sub><a href="https://music.apple.com/us/album/blinding-lights/1499378108?i=1499378607">Blinding Lights — The Weeknd</a> &nbsp; · &nbsp; 30-second preview &nbsp; · &nbsp; <a href="https://github.com/williamkery2009/Resonance-Prism/actions/runs/50783220177">Android 16</a></sub>
 </p>
 
 **Home** learns from recent plays and the songs you replay. To try it, play a few tracks from Search and refresh Home.
