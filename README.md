@@ -1,220 +1,149 @@
-<img width="1799" height="927" alt="Frame 420" src="https://github.com/user-attachments/assets/27c15815-ac02-4785-99b8-9dc9d7ffd4a2" />
-
 <div align="center">
 
-  <sub>What is Mochy Music? its a sleek modern cool music player for android, open source, packed with features and doesn’t collect ur data >_< !! oh and, still in beta! so please expect some bug :)</sub>
-  <br/>
-<p align="center">
-<a href="https://trendshift.io/repositories/305501?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-305501" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/305501" alt="realidkroo%2FMochy-Music | Trendshift" width="250" height="55"/>
-</a>
+<img src="https://raw.githubusercontent.com/williamkery2009/Mochy-Music-bitchord/resonance-prism/resonance/art/cover.webp" width="100%" alt="Resonance Prism, an open-source Android music player by William Kery">
 
-<br/>
-<p align="center">
+**[William Kery](https://github.com/williamkery2009) · Developer and maintainer · [@williamkery2009](https://github.com/williamkery2009)**
 
-<a href="https://github.com/realidkroo/mochy-music/releases">
-    <img src="https://shieldcn.dev/github/downloads/realidkroo/mochy-music.svg?mode=dark&radius=999&font=geist&split=true&height=28&fontSize=13&labelColor=1e1e2e&labelTextColor=ffffff&color=313244&valueColor=ffffff&logoColor=fab387" alt="Downloads">
-</a>
-  <a href="https://github.com/realidkroo/mochy-music/stargazers">
-    <img src="https://shieldcn.dev/github/stars/realidkroo/mochy-music.svg?mode=dark&radius=999&font=geist&split=true&height=28&fontSize=13&labelColor=1e1e2e&labelTextColor=ffffff&color=313244&valueColor=ffffff&logoColor=f9e2af" alt="Stars">
-  </a>
-  <a href="https://github.com/realidkroo/mochy-music/network/members">
-    <img src="https://shieldcn.dev/github/forks/realidkroo/mochy-music.svg?mode=dark&radius=999&font=geist&split=true&height=28&fontSize=13&labelColor=1e1e2e&labelTextColor=ffffff&color=313244&valueColor=ffffff&logoColor=89b4fa" alt="Forks">
-      <a href="https://github.com/realidkroo/mochy-music/releases">
-    <img src="https://shieldcn.dev/badge/Android-8.0%2B-313244.svg?mode=dark&radius=999&font=geist&split=true&height=28&fontSize=13&labelColor=1e1e2e&labelTextColor=ffffff&color=313244&valueColor=ffffff&logo=android&logoColor=94e2d5" alt="Android 8.0+">
-  </a>
-  <a href="https://github.com/realidkroo/mochy-music/releases/latest">
-    <img src="https://shieldcn.dev/github/release/realidkroo/mochy-music.svg?mode=dark&radius=999&font=geist&split=true&height=28&fontSize=13&labelColor=1e1e2e&labelTextColor=ffffff&color=313244&valueColor=ffffff&logoColor=cba6f7" alt="Release">
-  </a>
-  <a href="https://www.figma.com/board/NWTElXRZ21LaaJotjuOe8D/Untitled?node-id=0-1&t=bMsq80RJXYybjXsh-1">
-    <img src="https://shieldcn.dev/badge/Roadmap-View-313244.svg?mode=dark&radius=999&font=geist&split=true&height=28&fontSize=13&labelColor=1e1e2e&labelTextColor=ffffff&color=313244&valueColor=ffffff&logoColor=b4befe" alt="Roadmap">
-  </a>
-  <a href="https://discord.gg/4DAafDMxZb">
-  <img src="https://shieldcn.dev/badge/Discord-Join%20Server-313244.svg?mode=dark&radius=999&font=geist&split=true&height=28&fontSize=13&labelColor=1e1e2e&labelTextColor=ffffff&color=313244&valueColor=ffffff&logo=discord&logoColor=b4befe" alt="Mochy's Bar">
-</a>
+[![Releases](https://img.shields.io/github/v/release/williamkery2009/Mochy-Music-bitchord?color=9346dd&label=Latest%20release&style=flat-square)](https://github.com/williamkery2009/Mochy-Music-bitchord/releases/latest)
+[![Android build and emulator checks](https://github.com/williamkery2009/Mochy-Music-bitchord/actions/workflows/resonance.yml/badge.svg?branch=resonance-prism)](https://github.com/williamkery2009/Mochy-Music-bitchord/actions/workflows/resonance.yml?query=branch%3Aresonance-prism)
+[![License](https://img.shields.io/badge/license-GPLv3-22796b?style=flat-square)](LICENSE)
 
-</a>
-</p>
+[**Download APK**](https://github.com/williamkery2009/Mochy-Music-bitchord/releases/latest) · [Install a preview](#install-on-android) · [Request a tune](#request-a-personal-tune) · [Audio guide](https://github.com/williamkery2009/Mochy-Music-bitchord/blob/resonance-prism/resonance/README.md) · [Build](#build-from-source)
+
 </div>
 
+**Resonance Prism** is a free Android music player that builds Home around your listening history. Switch sources mid-queue, blend tracks with AutoMix and share a seven-band EQ tune in a single line.
 
-> [!WARNING]
-> Mochy is still in beta, expect some bugs! Reporting them helps a lot.
+I started this fork on a Redmi 13 5G with a pair of USB-C earphones. I wanted to find more songs like the ones I keep replaying and compare two versions of a track without losing what’s up next.
 
-> [!WARNING]
-> Only download from here or [Mochy web](https://mochy.fun) if you are visiting or from [Mochy.app-inpersonator](https://mochy.app) **This is not our site!!! if you are the owner please contact me, that just blatant mispersonating.. We DONT provide Flac/Hi res sources OFFICIALLY!**
+<p align="center">
+  <img src="https://raw.githubusercontent.com/williamkery2009/Mochy-Music-bitchord/resonance-prism/resonance/art/screens.webp" width="100%" alt="Android screenshots showing the welcome screen, Home before the first listen and lossless local playback with a waveform">
+  <br>
+  <sub>Captured on the Android emulator during <a href="https://github.com/williamkery2009/Mochy-Music-bitchord/actions/runs/50717659992">build c192ec3</a>. The player is using a local test track.</sub>
+</p>
 
-**Full documentation:** [mochy.fun/wiki](https://mochy.fun/wiki/),
+> **Looking for the source?** [Resonance Prism](https://github.com/williamkery2009/Mochy-Music-bitchord/tree/resonance-prism) lives on the `resonance-prism` branch. The `main` branch contains the original Mochy project. [Read the original guide](https://github.com/williamkery2009/Mochy-Music-bitchord/blob/483fca24dc3ed8040af360103171cd839e2f8eec/README.md).
 
----
+## Install on Android
 
-## Hhhh-how to install? :3
+| Channel | Where to get it | Which file to open |
+| --- | --- | --- |
+| Published release | [GitHub Releases](https://github.com/williamkery2009/Mochy-Music-bitchord/releases/latest) | Download the APK in **Assets**. Check the release notes for included features. |
+| Development preview | [Resonance workflow on `resonance-prism`](https://github.com/williamkery2009/Mochy-Music-bitchord/actions/workflows/resonance.yml?query=branch%3Aresonance-prism) | Choose the commit you want and check that **release** passed. Sign in to GitHub, download the artifact and extract its ZIP. |
 
-1. On your phone, open the [latest release](https://github.com/realidkroo/mochy-music/releases/latest).
-2. Download the `.apk` that matches your phone. If you are not sure, pick **arm64**, that is almost every phone from the last 8 years. The **universal** one works everywhere but is bigger.
-3. Open the downloaded file. Android will ask you to allow installs from your browser or file manager, say yes (you can turn it off again after).
-4. Open Mochy. It walks you through a username, importing (you can skip it) and a blur check. No account needed to start listening.
+For a Redmi 13 5G, choose **Resonance-arm64** and open `Resonance-Prism-arm64-v8a.apk`. If you’re unsure which processor your phone uses, choose **Resonance-universal** and open `Resonance-Prism-universal.apk`.
 
-Updating works the same way: install the new apk over the old one and your library stays. Mochy also tells you inside the app when there is a new one.
+> [!IMPORTANT]
+> Before replacing an existing installation, use **Settings → Backup and Restore → Export data** and save it outside the app. Preview builds use temporary signing keys. If Android rejects an update, check your backup before uninstalling. Restore settings and listening history after installation. Downloaded audio needs to be fetched again.
 
-| Build | Use it when |
-|---|---|
-| **arm64** | Almost every phone. Pick this one. |
-| **Universal** | You are not sure, or you use an emulator. Bigger. |
-| **F-Droid flavor** | You want no self-update permission and no Play Services. |
+## Start listening
 
-> [!TIP]
-> Only download Mochy from the releases page of this repo. A random mediafire or telegram link could be a modified app, and then your logins would not be safe, pls avoid those.
+| Feature | How to use it |
+| --- | --- |
+| Personal Home | Play a few songs from Search, then pull down to refresh Home. Replay history and recent listening guide the recommendations. |
+| Force Play | Open **Settings → Sources** while a song is playing. Choose an enabled source to restart the track there and keep the rest of the queue. |
+| AutoMix | Open the queue and turn on AutoMix. The player downloads analysis models for transitions between songs. |
+| Karaoke | Enable Karaoke in Playback settings, then tap the mic in Lyrics. On Redmi 13 5G, stereo vocal reduction keeps the vocals slider available when full separation falls behind. |
+| Headphone audio | Check the audio pipeline to see whether a compatible object mix is playing through the virtual 7.1.4 headphone renderer. |
 
-> [!NOTE]
-> Mochy officially supports Android 8.0 and newer. Android 7 works unofficially.
+## Request a personal tune
 
----
+A listener can ask for a custom EQ curve by email. William replies manually with a short code. Both people can use the same APK.
 
-## Some Prview
+1. **Describe your setup.** In the preview, open **Settings → Request a tune** or find it in **Equalizer**. Enter your phone, headphones and connection. A specific detail like “the vocals disappear when the bass starts” helps. A reference song is optional.
+2. **Review the draft.** Select **Open email** to send it to [William Kery](mailto:williamkery2009@gmail.com). Nothing is sent until you send the email. For webmail, use **Copy request**.
+3. **Try the reply.** Copy only the `RP1:` code. Go to **Request a tune → Apply a tune code**, check the gains and tap **Apply EQ**. Start at low volume. **Restore previous EQ** undoes the last import.
 
-<img width="1799" height="927" alt="Frame 289" src="https://github.com/user-attachments/assets/c4c122ed-b86c-44e4-a618-417f5287bc98" />
-<img width="1799" height="927" alt="Frame 287" src="https://github.com/user-attachments/assets/186be8ac-ff3e-4e2a-ab7e-ae80bc9da7e7" />
-<img width="1799" height="927" alt="Frame 290" src="https://github.com/user-attachments/assets/c394603c-7aa7-4d78-8688-38a6c6e42232" />
-<img width="1799" height="927" alt="Frame 288" src="https://github.com/user-attachments/assets/06f5c13a-b8f1-4ecf-85aa-b17d020db5c8" />
-<img width="1799" height="927" alt="Frame 331" src="https://github.com/user-attachments/assets/71c5ee7e-75c1-479f-8075-039bab4f7fe7" />
-<img width="1799" height="927" alt="Frame 332" src="https://github.com/user-attachments/assets/e8c2084f-68ec-4959-a881-03a3b93df292" />
-<img width="1799" height="927" alt="Frame 333" src="https://github.com/user-attachments/assets/50580702-6bc9-4204-8665-b7d6c6390f78" />
+![Seven manual EQ bands from 60 Hz to 14 kHz with example gains of +2, +1, −1, 0, +2, +1 and 0 dB](https://raw.githubusercontent.com/williamkery2009/Mochy-Music-bitchord/resonance-prism/resonance/art/bands.webp)
 
-——-
+<details>
+<summary><strong>Try the illustrated curve or make your own code</strong></summary>
 
-# FAQ
+The seven values below match the sliders above, from bass to treble. This example demonstrates the format and is not calibrated for a particular headset.
 
-**Q: Is it safe to log in? (read this before signing in)**
-
-A: You never have to log in to use this thing btw. Search, play, lyrics and downloads work without an account. Signing in is only for syncing your YouTube Music library, importing playlists from Spotify / Apple Music / Tidal, and Discord status.
-
-**How the sign-in works**
-- Mochy opens the real login page of the service (for example accounts.google.com or open.spotify.com) inside the app. You type your password into **their** page, not into a Mochy form.
-- After you log in, the app keeps the session token or cookie that the service gives out, so you stay signed in. Your password is not what gets saved.
-- That session stays on your phone, in the app's private storage. Mochy has no account system of its own and does not run a server that collects logins.
-- The tokens are meant to be used only to talk to the service you signed in to (for example Spotify's own site to read your playlists).
-- The app is open source under GPL-3.0 so you do not have to take my word for it, you can always read exactly what it does with them :)
-
-**Q: Pls add liquid glass**
-
-A: Not in the app itself, but it is possible as a module. See the [Liquid Glass example](https://mochy.fun/wiki/#modules-interface-example).
-
-**Q: Monochrome/flac stream doesnt work**
-
-A: The server is down, it's on their side, not ours. Use other available sources, and join our discord.
-
-**Q: App too laggy, how to fix?**
-
-A: Turning blur off, or setting it to low, helps a lot.
-
-**Q: Animation is too slow, can you speed it up?**
-
-A: You can speed it up on the customise page.
-
-**Q: Can you add less spacing for the player?**
-
-A: You can customise it yourself.
-
-**Q: Official Desktop app?**
-
-A: Later.
-
-**Q: Can I contribute?**
-
-A: Ofc! See [Contributing](#contributing).
-
-**Q: I hate this app, I dont want to use it**
-
-A: Nobody is forcing you to use this.
-
----
-
-## How to build it yourself
-
-You only need this if you want to change the code. If you just want to use the app, use the install steps above. The same guide with more detail is in the [wiki](https://mochy.fun/wiki/#build).
-
-### What you need
-
-- A Mac, Linux or Windows computer with a screen
-- [Android Studio](https://developer.android.com/studio) (latest stable). It brings JDK 21 and the Android SDK with it
-- Android SDK 36 and NDK `27.0.12077973`. Android Studio offers to download both the first time you open the project
-- About 10 GB free disk space, the first build downloads a lottt
-- A phone with USB debugging on, or an emulator
-
-### Steps
-
-```bash
-git clone https://github.com/realidkroo/mochy-music.git
-cd mochy-music
+```text
+RP1:2,1,-1,0,2,1,0
 ```
 
-1. Open the folder in Android Studio once and let it finish syncing. This also creates `local.properties` with your SDK path.
-2. Build and install on your connected phone:
-   ```bash
-   ./build.sh --debug -i
-   ```
-   First build takes a while, the next ones are much faster.
-3. Or build the apk only and install it by hand. The apk lands in `apk-generated/`:
-   ```bash
-   ./build.sh --debug
-   adb install -r apk-generated/*-debug.apk
-   ```
+To make a reply, adjust **Equalizer → Manual**, then open **Request a tune → Share manual EQ → Copy code**. Only the seven gains travel with the code. Share any USB or spatial settings separately.
 
-Handy options (see `./build.sh --help` for all of them):
+[Read the code format, gain limits and restore behavior](https://github.com/williamkery2009/Mochy-Music-bitchord/blob/resonance-prism/resonance/README.md#personal-tunes)
 
-| Command | What it does |
-|---|---|
-| `./build.sh --debug -i` | Debug build, installs and opens it on your phone |
-| `./build.sh --release -cc` | Release build for arm64 and universal |
-| `./build.sh -fd --release` | F-Droid flavor, without the self-update permission |
-| `./build.sh -n 4 --release -cc` | A nightly build (`<version>.4`) |
-| `./build.sh -k` | Stops stuck Gradle builds |
+</details>
 
-Use **debug** while you are playing around, it builds much much faster. A debug build installs next to the real app, so it will not touch your normal install, but it is also a bit slower to run. Judge smoothness on a release build.
+## My listening setup
 
-### Optional keys
+I tune this fork for the **Redmi 13 5G** and **Portronics Conch Theta C** USB-C earphones. Here’s where I’d start on that setup.
 
-Mochy builds fine without these, only the matching feature is switched off. Put them in `local.properties` (it is never committed):
+1. Connect the earphones and select **Conch Theta C → Balanced** in Settings.
+2. For supported Atmos mixes, turn on **Dolby Atmos** and **Headphone surround**. Turn off bit-perfect playback so the app can process the audio.
+3. Start with **Music** and **KU100** under **Atmos headphone sound**. Try **KEMAR** on the same chorus and reopen the track after changing the headphone model.
 
-```properties
-LASTFM_API_KEY=...
-LASTFM_SECRET=...
-DISCORD_CLIENT_ID=...
+The earphone presets are listening preferences. They haven’t been calibrated against an individual pair. The independent renderer needs compatible 48 kHz E-AC-3 JOC audio and has no Dolby certification.
+
+## Choose an audio path
+
+| What you want | Playback settings | What to check |
+| --- | --- | --- |
+| A custom listening profile | Use processed playback and apply a manual EQ code. | The curve stays active when you change outputs. |
+| Spatial audio over stereo earphones | Enable headphone surround for a compatible object mix. | Check the active renderer in the audio pipeline. A track badge alone only describes the source. |
+| Direct USB output | Choose bit-perfect playback on a compatible DAC. | This bypasses EQ and headphone processing. |
+
+<details>
+<summary><strong>Why does a song sound quieter in surround?</strong></summary>
+
+Different masters can have different levels. The renderer also reserves headroom when combining channels. Compare the same passage at a comfortable listening level and check the active source before changing the EQ.
+
+</details>
+
+<details>
+<summary><strong>Why is Home empty or showing songs in another language?</strong></summary>
+
+Play a few tracks from Search, then refresh Home. Prism uses Replay history and recent plays to seed artist radios. Providers can still suggest songs in any language. Local file paths are excluded from online recommendations.
+
+</details>
+
+## Build from source
+
+[Browse the app patches](https://github.com/williamkery2009/Mochy-Music-bitchord/tree/resonance-prism/resonance) · [Read the build script](https://github.com/williamkery2009/Mochy-Music-bitchord/blob/resonance-prism/resonance/build.sh) · [Inspect emulator checks](https://github.com/williamkery2009/Mochy-Music-bitchord/blob/resonance-prism/.github/workflows/resonance.yml)
+
+
+The root Gradle project builds a different app. For Prism, use Python 3, JDK 17, Android SDK and NDK, CMake, NASM, readelf and Rust 1.89 or newer with rustup.
+
+```sh
+git clone --single-branch --branch resonance-prism https://github.com/williamkery2009/Mochy-Music-bitchord.git
+cd Mochy-Music-bitchord
+bash resonance/build.sh
 ```
 
-Never commit your keys. Libre.fm works without any key.
+The script writes APKs to `build/out/`. The Android package is `app.williamkery.resonance.prism`. See the [build guide](https://github.com/williamkery2009/Mochy-Music-bitchord/blob/resonance-prism/resonance/README.md#building-this-branch) for the source revision and patch order.
 
-### Check your change
+### Verify a build
 
-```bash
-./gradlew :app:compileArm64FossDebugKotlin   # does it compile?
-./gradlew testDebugUnitTest                  # unit tests
-```
+[Build c192ec3](https://github.com/williamkery2009/Mochy-Music-bitchord/actions/runs/50717659992) passed all three jobs. On the emulator, playback switched between the two installed players without restarting either process. A synthetic object track also exercised the binaural renderer. These checks don’t measure headphone quality on a physical phone.
 
-### If the build fails
 
-- `Unresolved reference` or Hilt errors that make no sense: delete the `build/` folders and `.gradle/` and build again.
-- Stuck or weird Gradle: `./build.sh -k`, then try again.
-- Wrong Java: make sure Gradle uses JDK 21 (Android Studio → Settings → Build Tools → Gradle → Gradle JDK).
-- Still stuck? Open an [issue](https://github.com/realidkroo/mochy-music/issues) with the error text.
+1. Match the commit at the top of the Actions run to the revision you built. The **release** job verifies APK signatures, package ID and native libraries.
+2. Compare the extracted APK’s SHA-256 with the matching filename under **Check APK**. The ZIP has a different hash.
+3. Check the **phone** and **coexistence** emulator results separately. For a listening test, use the same track and output device each time.
 
----
+For a playback bug, include your Android version, output device, source and the steps that reproduce it. Remove account details and tokens from screenshots and logs.
 
-## Contributing
+## Credits and licenses
 
-Want to send a fix? Read [CONTRIBUTING](.github/CONTRIBUTING.md) first. The short version:
+Resonance Prism is free and open source. See the [repository license](LICENSE) and the licenses and notices distributed with each component.
 
-1. Fork, make a short branch, keep one fix or feature per pull request.
-2. Match the code around you, and guard newer Android APIs with `SDK_INT` (Mochy supports Android 8+).
-3. Don't trade a feature or animation for speed. Show before/after screenshots for UI changes.
-4. Test it on a device, then open the pull request.
+- [Kushagra Singh](https://github.com/kushagrasinghx) · [BitChord 1.11.1](https://github.com/kushagrasinghx/BitChord/tree/7fea3d11b6e76d142ff78ce36fd24034c820cac0), player, original logo and AutoMix
+- [realidkroo](https://github.com/realidkroo) · [Mochy Music](https://github.com/realidkroo/Mochy-Music), original fork and audio effects
+- [chyinan](https://github.com/chyinan) · [OpenJOC](https://github.com/chyinan/OpenJOC), object decoding and binaural rendering
+- University of York · [SADIE II](https://www.york.ac.uk/sadie-project/database.html) headphone measurements
+- Bill Gardner and Keith Martin · MIT Media Lab KEMAR measurements
+- Orchard contributors · transition code under the AGPL
 
-> [!NOTE]
-> AI written code is fine, blind AI slop is not. Read it, run it and understand it before you send it.
+**Additional upstream acknowledgements**<br>
+[ViviMusic](https://github.com/vivizzz007/vivi-music) · [Metrolist](https://github.com/mostafaalagamy/Metrolist) · [SimpMusic](https://github.com/maxrave-dev/SimpMusic) · [ArchiveTune](https://github.com/rukamori/ArchiveTune) · [RiMusic](https://github.com/fast4x/RiMusic) · [LRCLIB](https://lrclib.net/) · [Monochrome Music](https://github.com/monochrome-music/monochrome) · [AutoEq](https://autoeq.app) · [lrc.red](https://lrc.red) · [InnertubeX](https://github.com/metrolistGroup/innertubex) · [Kurl](https://github.com/johnshields/kurl) · [Redomi](https://github.com/acszo/Redomi) · [LyricsPlus](https://github.com/ibratabian17/LyricsPlus) · [Better Lyrics](https://github.com/better-lyrics/api) · [Unison Lyrics](https://github.com/better-lyrics/unison)
 
-Found a bug? Report it on [issues](https://github.com/realidkroo/mochy-music/issues) with your Mochy version, Android version, device, and what happened. Logs (`adb logcat`) and a screenshot help a lot.
-
----
+[Original documentation and full contributor credits](https://github.com/williamkery2009/Mochy-Music-bitchord/blob/fb7ef0ccde06728b3ec94e0b359268177a84acea/README.md)
 
 ## Disclaimer
 
@@ -270,17 +199,3 @@ These are the open source apis and server we get gets its lyrics, streams and da
 - **Unison Lyrics** ([repos](https://github.com/better-lyrics/unison))
 
 ---
-## Star History
-
-<a href="https://www.star-history.com/?repos=realidkroo%2Fmochy-music&type=date&legend=top-left">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=realidkroo/mochy-music&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=realidkroo/mochy-music&type=date&legend=top-left" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=realidkroo/mochy-music&type=date&legend=top-left" />
- </picture>
-</a>
-
-<div align="center">
-  <sub>star the repo plssss apreciate it!!!!!</sub>
-</div>
-
