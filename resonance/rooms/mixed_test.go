@@ -1,10 +1,8 @@
 package main
 
 import (
-    "encoding/json"
-    "fmt"
-    "io"
     "net/http"
+    "net/http/httptest"
     "strings"
     "testing"
     "time"
@@ -12,67 +10,46 @@ import (
     "github.com/gorilla/websocket"
 )
 
-// Two opt-in Prism sockets plus an unextended BitChord 1.11.1 protocol client.
 func TestMixedRoom(t *testing.T) {
-    ts := setupTestServer()
+    ts:=httptest.NewServer(handler())
     defer ts.Close()
-    join := func(path, name string) (string,string) {
-        t.Helper()
-        body := fmt.Sprintf(`{"userId":"u%s","deviceId":"d%s","displayName":"%s"}`, name,name,name)
-        r,err := http.Post(ts.URL+path,"application/json",strings.NewReader(body))
-        if err != nil { t.Fatal(err) }
-        defer r.Body.Close()
-        var answer struct{ Code,Token string }
-        if json.NewDecoder(r.Body).Decode(&answer)!=nil || answer.Token=="" { t.Fatal("join",r.Status) }
-        return answer.Code,answer.Token
-    }
-    code,hostToken := join("/api/parties","Prism")
-    _,legacyToken := join("/api/parties/"+code+"/join","BitChord")
-    _,guestToken := join("/api/parties/"+code+"/join","Guest")
-    receive := func(ws *websocket.Conn,kind string) map[string]any {
-        t.Helper()
-        ws.SetReadDeadline(time.Now().Add(3*time.Second))
-        for {
-            var m map[string]any
-            if err:=ws.ReadJSON(&m);err!=nil {t.Fatal(kind,err)}
-            if m["type"]==kind {return m}
-            if m["type"]=="prismChat" {t.Fatal("unexpected chat delivery")}
-        }
-    }
-    connect := func(token string, chat bool) *websocket.Conn {
-        t.Helper()
-        addr := "ws"+strings.TrimPrefix(ts.URL,"http")+"/ws/parties/"+code
-        if chat {addr+="?prism=1"}
-        ws,_,err:=websocket.DefaultDialer.Dial(addr,http.Header{"Authorization":{"Bearer "+token}})
+    for path,status:=range map[string]int{"/healthz":200,"/api/parties":404,"/chat":400} {
+        resp,err:=http.Get(ts.URL+path)
         if err!=nil {t.Fatal(err)}
-        t.Cleanup(func(){ws.Close()})
-        welcome:=receive(ws,"welcome")
-        if (welcome["prismChat"]==true)!=chat {t.Fatal("wrong capabilities")}
-        return ws
+        resp.Body.Close()
+        if resp.StatusCode!=status {t.Fatal(path,resp.Status)}
     }
-    host:=connect(hostToken,true)
-    stock:=connect(legacyToken,false)
-    guest:=connect(guestToken,true)
-    if err:=stock.WriteJSON(map[string]any{"type":"control","action":"queueAdd","track":map[string]any{
-        "videoId":"abc_song","title":"Test Song","artist":"Artist"}});err!=nil {t.Fatal(err)}
-    for _,ws:=range []*websocket.Conn{host,guest,stock}{
-        frame:=receive(ws,"queue")
-        b,_:=json.Marshal(frame)
-        if !strings.Contains(string(b),"abc_song"){t.Fatal("track missing")}
+    connect:=func(room,member string)*websocket.Conn{
+        h:=http.Header{}
+        h.Set("X-Prism-Room",strings.Repeat(room,64))
+        h.Set("X-Prism-Member",strings.Repeat(member,64))
+        c,_,err:=websocket.DefaultDialer.Dial("ws"+ts.URL[4:]+"/chat",h)
+        if err!=nil {t.Fatal(err)}
+        t.Cleanup(func(){c.Close()})
+        c.SetReadDeadline(time.Now().Add(3*time.Second))
+        if _,data,err:=c.ReadMessage();err!=nil || string(data)!="ready" {t.Fatal("missing ready",err)}
+        return c
     }
-    host.WriteJSON(map[string]any{"type":"prismChat","name":"fake","text":"  hello  "})
-    for _,ws:=range []*websocket.Conn{guest,host}{
-        frame:=receive(ws,"prismChat")
-        if frame["text"]!="hello" || frame["name"]!="Prism" || frame["code"]!=code {t.Fatal(frame)}
+    a,b,other:=connect("a","c"),connect("a","d"),connect("b","e")
+    send:=func(c *websocket.Conn,s string){
+        if err:=c.WriteMessage(websocket.TextMessage,[]byte(s));err!=nil {t.Fatal(err)}
     }
-    stock.WriteJSON(map[string]any{"type":"ping","clientMs":123})
-    receive(stock,"pong")
-    r,err:=http.Get(ts.URL+"/invite/"+code)
-    if err!=nil{t.Fatal(err)}
-    defer r.Body.Close()
-    page,_:=io.ReadAll(r.Body)
-    for _,s:=range []string{"package=com.music.bitchord;end","package=app.williamkery.resonance.prism;end","bitchord://party/"+code+"?server="}{
-        if !strings.Contains(string(page),s){t.Fatalf("missing %s",s)}
+    read:=func(c *websocket.Conn,id,body string){
+        var m message
+        if err:=c.ReadJSON(&m);err!=nil {t.Fatal(err)}
+        if m.Sender!=strings.Repeat(id,64)||m.Text!=body {t.Fatal(m)}
     }
-    if strings.Contains(string(page),hostToken){t.Fatal("token in invite")}
+    send(a,"  hello  ")
+    read(a,"c","hello")
+    read(b,"c","hello")
+    send(other,"isolated")
+    read(other,"e","isolated")
+    send(b,"🎧")
+    read(a,"d","🎧")
+    read(b,"d","🎧")
+    moved:=connect("b","d")
+    send(moved,"joined")
+    read(other,"d","joined")
+    send(other,strings.Repeat("x",281))
+    if _,_,err:=other.ReadMessage();err==nil {t.Fatal("oversize message accepted")}
 }

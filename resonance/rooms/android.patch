@@ -1,151 +1,206 @@
+diff --git a/app/src/main/java/com/music/bitchord/MainActivity.kt b/app/src/main/java/com/music/bitchord/MainActivity.kt
+index 2aa6288..5d825e8 100644
+--- a/app/src/main/java/com/music/bitchord/MainActivity.kt
++++ b/app/src/main/java/com/music/bitchord/MainActivity.kt
+@@ -200,7 +200,6 @@ import com.music.bitchord.ui.screens.SPOTIFY_BROWSE_ID
+ import com.music.bitchord.ui.screens.libraryLinks
+ import com.music.bitchord.ui.screens.CACHE_FOLDER_BROWSE_ID
+ import com.music.bitchord.ui.screens.ListenTogetherScreen
+-import com.music.bitchord.ui.screens.PartyServerEditor
+ import com.music.bitchord.ui.screens.SignatureApiEditor
+ import com.music.bitchord.ui.components.GlobalProxyEditorAlert
+ import com.music.bitchord.ui.components.SourceProxyEditorAlert
+@@ -738,7 +737,6 @@ private fun BitChordApp(
+     var addonLeftOutOfDownload by remember {
+         mutableStateOf<Pair<String, SourceRegistry.DownloadExclusion>?>(null)
+     }
+-    var editingPartyServer by remember { mutableStateOf(false) }
+     var editingSignatureApi by remember { mutableStateOf(false) }
+     var librarySortMenuOpen by remember { mutableStateOf(false) }
+     var showLyricsSources by remember { mutableStateOf(false) }
+@@ -3089,7 +3087,6 @@ private fun BitChordApp(
+         BackHandler(enabled = discordDialog != null) { discordDialog = null }
+         BackHandler(enabled = editingSource != null) { editingSource = null }
+         BackHandler(enabled = choosingSourceQuality != null) { choosingSourceQuality = null }
+-        BackHandler(enabled = editingPartyServer) { editingPartyServer = false }
+         BackHandler(enabled = editingSignatureApi) { editingSignatureApi = false }
+ 
+         // On a tablet the page and the player stand side by side rather than
+@@ -3369,7 +3366,6 @@ private fun BitChordApp(
+                                         webSession = WebSessionMode.SIGN_IN
+                                     },
+                                     contentPadding = listPadding,
+-                                    onEditServer = { editingPartyServer = true },
+                                 )
+                             } else if (pageRoute == AppRoute.Equalizer) {
+                                 EqualizerScreen(
+@@ -6294,16 +6290,6 @@ private fun BitChordApp(
+             )
+         }
+ 
+-        // At the root with the source editor, and for the same two reasons: it
+-        // is a haze card that has to sample the backdrop it is *not* inside,
+-        // and a full-window scrim that has to be full-window.
+-        if (editingPartyServer) {
+-            PartyServerEditor(
+-                hazeState = hazeState,
+-                onDismiss = { editingPartyServer = false },
+-            )
+-        }
+-
+         if (editingSignatureApi) {
+             SignatureApiEditor(
+                 hazeState = hazeState,
 diff --git a/app/src/main/java/com/music/bitchord/data/listentogether/ListenTogether.kt b/app/src/main/java/com/music/bitchord/data/listentogether/ListenTogether.kt
-index 47677694..9454e076 100644
+index 4767769..33d7a41 100644
 --- a/app/src/main/java/com/music/bitchord/data/listentogether/ListenTogether.kt
 +++ b/app/src/main/java/com/music/bitchord/data/listentogether/ListenTogether.kt
-@@ -166,7 +166,11 @@ object ListenTogether {
+@@ -46,6 +46,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.StateFlow
+ import kotlinx.coroutines.flow.asStateFlow
+ import kotlinx.coroutines.flow.update
++import kotlinx.coroutines.flow.map
++import kotlinx.coroutines.flow.distinctUntilChanged
++import kotlinx.coroutines.flow.collectLatest
+ import kotlinx.coroutines.isActive
+ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.sync.Mutex
+@@ -166,7 +169,11 @@ object ListenTogether {
  
      enum class Connection { OFFLINE, CONNECTING, LIVE }
  
 +    data class ChatLine(val name: String, val text: String)
 +
      data class State(
-+        val prismChat: Boolean = false,
++        val chatReady: Boolean = false,
 +        val chat: List<ChatLine> = emptyList(),
          val code: String? = null,
          val you: PartyMember? = null,
          val members: List<PartyMember> = emptyList(),
-@@ -801,7 +805,31 @@ object ListenTogether {
-     }
+@@ -699,22 +706,17 @@ object ListenTogether {
+         appContext = context.applicationContext
+         prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+         val rawSaved = prefs.getString(KEY_SERVER, null)?.trim().orEmpty()
+-        val normalizedSaved = when (val res = parseAndNormalizeServerUrl(rawSaved)) {
+-            is ServerUrlValidationResult.Valid -> res.normalizedUrl
+-            is ServerUrlValidationResult.Invalid -> ""
+-        }
+-        _customServer.value = normalizedSaved
+-        _effectiveIdleServer.value = if (normalizedSaved.isNotBlank()) {
+-            normalizedSaved
+-        } else {
+-            defaultServer
+-        }
++        // A saved custom-room token must never be presented to BitChord.
++        val wasOfficial = rawSaved.isBlank() || normalizeServerBase(rawSaved).equals(defaultServer, true)
++        prefs.edit().remove(KEY_SERVER).apply()
++        _customServer.value = ""
++        _effectiveIdleServer.value = defaultServer
  
-     /** Whether this device has an account it can jam as. */
--    fun canJoin(): Boolean = identity() != null
-+    fun canJoin(): Boolean = identity() != null || _state.value.inParty
-+
-+    // The official service retains its normal sign-in flow. Only servers
-+    // explicitly advertising guest participation receive a guest identity.
-+    private suspend fun joinIdentity(nickname: String, base: String): Identity? {
-+        identity(nickname, base)?.let { return it }
-+        if (BitChordApplication.authStore.isSignedIn || base.equals(defaultServer, true) ||
-+            !base.startsWith("https://", ignoreCase = true)) return null
-+        val supported = try {
-+            val res = http.get("$base/healthz") { timeout { requestTimeoutMillis = 80000L } }
-+            res.status.isSuccess() && json.parseToJsonElement(res.bodyAsText())
-+                .jsonObject["prismGuests"]?.toString() == "true"
-+        } catch (e: CancellationException) {
-+            throw e
-+        } catch (_: Exception) { false }
-+        if (!supported) return null
-+        val key = pseudonymSecret() ?: return null
-+        val user = PartyPseudonyms.derive(key, base, "guest")
-+        return Identity(
-+            userId = user,
-+            deviceId = PartyPseudonyms.derive(key, base, "device:${deviceId()}"),
-+            name = nickname.trim().ifBlank { "Guest ${user.take(4)}" },
-+            avatar = null,
-+        )
-+    }
+         val code = prefs.getString(KEY_CODE, null)
+         val saved = readStoredToken()
+         prefs.edit().remove(KEY_CODE).apply()
+         writeStoredToken(null)
+-        if (!code.isNullOrBlank() && !saved.isNullOrBlank()) {
++        if (wasOfficial && !code.isNullOrBlank() && !saved.isNullOrBlank()) {
+             releaseStaleSlot(code, saved)
+         }
  
-     fun nickname(): String = prefs.getString(KEY_NICKNAME, null).orEmpty()
- 
-@@ -821,7 +849,7 @@ object ListenTogether {
-     // ------------------------------------------------------------ joining --
- 
-     suspend fun createParty(nickname: String = nickname(), maxMembers: Int = 5): Result<String> = switchMutex.withLock {
--        val primary = effectiveIdleServerBase()
-+        val primary = _customServer.value.ifBlank { effectiveIdleServerBase() }
-         val primaryNormalized = resolveHttpBase(primary)
-         val attempt = runCatching {
-             doCreateOnServer(primaryNormalized, nickname, maxMembers)
-@@ -833,7 +861,7 @@ object ListenTogether {
- 
-         val failure = attempt.exceptionOrNull() ?: return@withLock Result.failure(IllegalStateException("Unknown create failure"))
- 
--        if (normalizeServerBase(primary) != defaultServer && isEligibleForFallback(failure)) {
-+        if (_customServer.value.isBlank() && normalizeServerBase(primary) != defaultServer && isEligibleForFallback(failure)) {
-             Log.w(TAG, "createParty failed on custom server, falling back to default: ${redact(failure.message)}")
-             val fallbackNormalized = resolveHttpBase(defaultServer)
-             val fallbackAttempt = runCatching {
-@@ -852,7 +880,7 @@ object ListenTogether {
-     }
- 
-     private suspend fun doCreateOnServer(serverBase: String, nickname: String, maxMembers: Int): String {
--        val who = identity(nickname, serverBase) ?: throw PartyException("not_signed_in", "Sign in to listen together.")
-+        val who = joinIdentity(nickname, serverBase) ?: throw PartyException("not_signed_in", "Sign in for BitChord, or choose an online Prism server with guest access.")
-         if (serverBase.isBlank()) throw PartyException("no_server", "Set the party server address first.")
-         val membership = post(
-             "$serverBase/api/parties",
-@@ -905,7 +933,7 @@ object ListenTogether {
-     }
- 
-     private suspend fun doJoinOnServer(serverBase: String, code: String, nickname: String): String {
--        val who = identity(nickname, serverBase) ?: throw PartyException("not_signed_in", "Sign in to listen together.")
-+        val who = joinIdentity(nickname, serverBase) ?: throw PartyException("not_signed_in", "Sign in for BitChord, or choose an online Prism server with guest access.")
-         if (serverBase.isBlank()) throw PartyException("no_server", "Set the party server address first.")
-         val cleaned = code.filter { it.isLetterOrDigit() }.uppercase()
-         if (cleaned.length != CODE_LENGTH) {
-@@ -915,7 +943,7 @@ object ListenTogether {
-         val membership = post(
-             "$serverBase/api/parties/$cleaned/join",
-             JoinRequest(who.userId, who.deviceId, who.name, who.avatar),
--            storedTokenFor(cleaned),
-+            storedTokenFor(cleaned)?.takeIf { activePartyServerBase == serverBase },
-         )
- 
-         withContext(NonCancellable) {
-@@ -986,11 +1014,11 @@ object ListenTogether {
-                 }
-             }
- 
--            val who = identity(nickname, targetBase)
-+            val who = joinIdentity(nickname, targetBase)
-                 ?: return@withContext if (_state.value.inParty) {
--                    SwitchPartyResult.TargetFailedRecovered(_state.value.code.orEmpty(), "Sign in to listen together.")
-+                    SwitchPartyResult.TargetFailedRecovered(_state.value.code.orEmpty(), "Sign in for BitChord, or choose an online Prism server with guest access.")
-                 } else {
--                    SwitchPartyResult.TargetFailedNoParty("Sign in to listen together.")
-+                    SwitchPartyResult.TargetFailedNoParty("Sign in for BitChord, or choose an online Prism server with guest access.")
-                 }
- 
-             val cleanedTargetCode = targetCode.filter { it.isLetterOrDigit() }.uppercase()
-@@ -1020,7 +1048,7 @@ object ListenTogether {
-                 post(
-                     "$targetBase/api/parties/$cleanedTargetCode/join",
-                     JoinRequest(who.userId, who.deviceId, who.name, who.avatar),
--                    storedTokenFor(cleanedTargetCode),
-+                    storedTokenFor(cleanedTargetCode)?.takeIf { oldServerBase == targetBase },
-                 )
-             }
- 
-@@ -1163,6 +1191,18 @@ object ListenTogether {
+@@ -1163,6 +1165,93 @@ object ListenTogether {
          send(frame)
      }
  
++    // The relay receives opaque, roster-specific labels. Only the official
++    // socket sees the party token. A membership change moves everyone to a
++    // new channel, so a departed member cannot keep reading the old one.
++    private data class Roster(val code: String, val me: String, val ids: List<String>)
++    private fun State.roster(): Roster? {
++        val party = code ?: return null
++        val me = you?.memberId ?: return null
++        if (connection != Connection.LIVE || me.isBlank()) return null
++        val ids = members.map { it.memberId }.sorted()
++        return if (me in ids && ids.none { it.isBlank() }) Roster(party, me, ids) else null
++    }
++
++    private fun label(value: String): String =
++        java.security.MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
++            .joinToString("") { "%02x".format(java.util.Locale.ROOT, it.toInt() and 255) }
++
++    private data class ChatLink(val roster: Roster, val socket: DefaultClientWebSocketSession)
++    @Volatile private var chatLink: ChatLink? = null
++    private var lastChatMs = -1000L
++
++    @Synchronized
 +    fun sendChat(text: String): Boolean {
++        val link = chatLink ?: return false
 +        val current = _state.value
 +        val body = text.trim()
-+        if (!current.prismChat || current.connection != Connection.LIVE || session == null ||
++        if (!current.chatReady || current.roster() != link.roster ||
 +            body.isEmpty() || body.length > 280) return false
-+        send(buildJsonObject {
-+            put("type", "prismChat")
-+            put("text", body)
-+        })
++        val now = SystemClock.elapsedRealtime()
++        if (now - lastChatMs < 600L) return false
++        if (!link.socket.outgoing.trySend(Frame.Text(body)).isSuccess) return false
++        lastChatMs = now
 +        return true
++    }
++
++    init {
++        scope.launch {
++            state.map { it.roster() }.distinctUntilChanged().collectLatest { roster ->
++                if (roster == null) return@collectLatest
++                val room = label("prism-v1|" + roster.code + "|" + roster.ids.joinToString("|"))
++                val senders = roster.ids.associateBy { label("$room|$it") }
++                var waitMs = 1000L
++                while (isActive && _state.value.roster() == roster) {
++                    try {
++                        http.webSocket(
++                            urlString = "wss://prism-together-wk.onrender.com/chat",
++                            request = {
++                                header("X-Prism-Room", room)
++                                header("X-Prism-Member", label("$room|${roster.me}"))
++                            },
++                        ) {
++                            for (frame in incoming) {
++                                if (frame !is Frame.Text) continue
++                                val raw = frame.readText()
++                                if (raw == "ready") {
++                                    chatLink = ChatLink(roster, this)
++                                    waitMs = 1000L
++                                    _state.update { if (it.roster() == roster) it.copy(chatReady = true) else it }
++                                    continue
++                                }
++                                val msg = json.parseToJsonElement(raw).jsonObject
++                                val sender = senders[msg["sender"]?.jsonPrimitive?.content ?: continue] ?: continue
++                                val body = msg["text"]?.jsonPrimitive?.content?.trim() ?: continue
++                                if (body.isEmpty() || body.length > 280) continue
++                                _state.update { current ->
++                                    val member = current.members.find { it.memberId == sender }
++                                    if (member == null || current.roster() != roster) current else {
++                                        val line = ChatLine(member.displayName.take(80).ifBlank { "Listener" }, body)
++                                        current.copy(chat = (current.chat + line).takeLast(50))
++                                    }
++                                }
++                            }
++                        }
++                    } catch (cancelled: CancellationException) {
++                        throw cancelled
++                    } catch (_: Exception) {
++                        // Never let relay availability affect music or its error banner.
++                    } finally {
++                        chatLink = null
++                        _state.update { it.copy(chatReady = false) }
++                    }
++                    delay(waitMs)
++                    waitMs = (waitMs * 2).coerceAtMost(30000L)
++                }
++            }
++        }
 +    }
 +
      private fun send(frame: JsonObject) {
          val live = session ?: return
          scope.launch {
-@@ -1254,7 +1294,8 @@ object ListenTogether {
-             try {
-                 _state.update { it.copy(connection = Connection.CONNECTING) }
-                 http.webSocket(
--                    urlString = "${wsBase()}/ws/parties/$code",
-+                    urlString = "${wsBase()}/ws/parties/$code" +
-+                        (if (activePartyServerBase == defaultServer) "" else "?prism=1"),
-                     request = { header("Authorization", "Bearer $held") },
-                 ) {
-                     session = this
-@@ -1263,7 +1304,7 @@ object ListenTogether {
+@@ -1263,7 +1352,7 @@ object ListenTogether {
                      launch { pingLoop() }
                      launch { reportLoop() }
                      for (frame in incoming) {
@@ -154,7 +209,7 @@ index 47677694..9454e076 100644
                      }
                  }
              } catch (cancelled: CancellationException) {
-@@ -1271,7 +1312,7 @@ object ListenTogether {
+@@ -1271,7 +1360,7 @@ object ListenTogether {
              } catch (failure: Exception) {
                  Log.w(TAG, "party socket dropped: ${redact(failure.message)}")
              } finally {
@@ -163,123 +218,326 @@ index 47677694..9454e076 100644
              }
              if (!currentScopeActive()) return
              _state.update { it.copy(connection = Connection.CONNECTING) }
-@@ -1345,6 +1386,18 @@ object ListenTogether {
-         val received = clock.nowMs()
-         val frame = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
-         when (frame["type"]?.jsonPrimitive?.content) {
-+            "prismChat" -> {
-+                val code = frame["code"]?.jsonPrimitive?.content ?: return
-+                val name = frame["name"]?.jsonPrimitive?.content?.take(80) ?: return
-+                val body = frame["text"]?.jsonPrimitive?.content?.take(280) ?: return
-+                _state.update {
-+                    if (!it.prismChat || it.code != code) it
-+                    else it.copy(chat = (it.chat + ChatLine(name, body)).takeLast(50))
-+                }
-+            }
-+            "prismSlow" -> _state.update {
-+                it.copy(error = "Message not sent. Wait a moment before sending again.")
-+            }
-             "welcome" -> {
-                 val party = frame["party"]?.let {
-                     runCatching { json.decodeFromJsonElement(PartySnapshot.serializer(), it) }.getOrNull()
-@@ -1353,6 +1406,7 @@ object ListenTogether {
-                     runCatching { json.decodeFromJsonElement(PartyMember.serializer(), it) }.getOrNull()
-                 }
-                 _state.update { it.copy(
-+                    prismChat = frame["prismChat"]?.toString() == "true",
-                     code = party.code,
-                     you = you ?: it.you,
-                     members = party.members,
 diff --git a/app/src/main/java/com/music/bitchord/ui/screens/ListenTogetherScreen.kt b/app/src/main/java/com/music/bitchord/ui/screens/ListenTogetherScreen.kt
-index 96ea8de6..23c3b388 100644
+index 96ea8de..a2ffdc8 100644
 --- a/app/src/main/java/com/music/bitchord/ui/screens/ListenTogetherScreen.kt
 +++ b/app/src/main/java/com/music/bitchord/ui/screens/ListenTogetherScreen.kt
-@@ -147,6 +147,8 @@ fun ListenTogetherScreen(
+@@ -43,7 +43,6 @@ import androidx.compose.material.icons.rounded.Logout
+ import androidx.compose.material.icons.rounded.MusicNote
+ import androidx.compose.material.icons.rounded.Person
+ import androidx.compose.material.icons.rounded.Share
+-import androidx.compose.material3.AlertDialog
+ import androidx.compose.material3.CircularProgressIndicator
+ import androidx.compose.material3.ExperimentalMaterial3Api
+ import androidx.compose.material3.Icon
+@@ -91,7 +90,6 @@ import com.music.bitchord.R
+ import com.music.bitchord.data.listentogether.ListenTogether
+ import com.music.bitchord.data.listentogether.PartyActivity
+ import com.music.bitchord.data.listentogether.PartyMember
+-import com.music.bitchord.data.listentogether.ServerConnectionState
+ import com.music.bitchord.data.listentogether.ServerUrlError
+ import kotlinx.coroutines.delay
+ import kotlinx.coroutines.launch
+@@ -133,12 +131,6 @@ fun ListenTogetherScreen(
+     onInviteHandled: () -> Unit = {},
+     onSignIn: () -> Unit,
+     contentPadding: PaddingValues,
+-    /**
+-     * Opens the server editor, which is mounted at the root rather than here.
+-     *
+-     * @see PartyServerEditor for why it cannot live on this screen.
+-     */
+-    onEditServer: () -> Unit,
+     modifier: Modifier = Modifier,
+ ) {
+     val context = LocalContext.current
+@@ -146,8 +138,6 @@ fun ListenTogetherScreen(
+     val scope = rememberCoroutineScope()
  
      val state by ListenTogether.state.collectAsStateWithLifecycle()
-     val customServer by ListenTogether.customServerUrl.collectAsStateWithLifecycle()
-+    val canUseServer = signedIn || (customServer.startsWith("https://") &&
-+        !customServer.equals(ListenTogether.defaultServer, true))
-     val connectionState by ListenTogether.serverConnectionState.collectAsStateWithLifecycle()
+-    val customServer by ListenTogether.customServerUrl.collectAsStateWithLifecycle()
+-    val connectionState by ListenTogether.serverConnectionState.collectAsStateWithLifecycle()
      val activity by ListenTogether.activity.collectAsStateWithLifecycle()
  
-@@ -194,7 +196,9 @@ fun ListenTogetherScreen(
-         state.code?.let { partyCode ->
-             val message = inviteLinkFor(partyCode) +
-                 System.lineSeparator() + System.lineSeparator() +
--                context.getString(R.string.listen_together_share_text, partyCode)
-+                context.getString(R.string.listen_together_share_text, partyCode) +
-+                ListenTogether.activePartyServerBase()?.takeUnless { it == ListenTogether.defaultServer }
-+                    ?.let { "\nBitChord 1.11.1: sign in and open this link, or set Listen Together → Use your own server to $it and enter $partyCode." }.orEmpty()
-             context.startActivity(
-                 Intent.createChooser(
-                     Intent(Intent.ACTION_SEND).apply {
-@@ -239,7 +243,7 @@ fun ListenTogetherScreen(
-     // the populated code while the sign-in page is open.
-     LaunchedEffect(inviteCode, inviteServer, signedIn) {
+     var codeInput by remember(inviteCode) { mutableStateOf(inviteCode.orEmpty()) }
+@@ -155,7 +145,6 @@ fun ListenTogetherScreen(
+     var failure by remember { mutableStateOf<String?>(null) }
+     var nickname by remember { mutableStateOf(ListenTogether.nickname()) }
+     var maxMembers by remember { mutableIntStateOf(5) }
+-    var pendingServerSwitchInvite by remember { mutableStateOf<Pair<String, String>?>(null) }
+     var sheet by remember { mutableStateOf<PartySheet?>(null) }
+ 
+     // Hoisted so a sheet can be *animated* away rather than dropped out of the
+@@ -241,16 +230,11 @@ fun ListenTogetherScreen(
          val code = inviteCode ?: return@LaunchedEffect
--        if (!signedIn || busy) return@LaunchedEffect
-+        if ((!signedIn && inviteServer.isNullOrBlank()) || busy) return@LaunchedEffect
+         if (!signedIn || busy) return@LaunchedEffect
  
-         val activeServer = (ListenTogether.activePartyServerBase() ?: ListenTogether.effectiveIdleServerBase()).trim().trimEnd('/')
-         val targetServer = inviteServer?.trim()?.trimEnd('/')
-@@ -309,7 +313,7 @@ fun ListenTogetherScreen(
-                         // Same next step as any other invite: the confirm
-                         // sheet, not an immediate join. This dialog is only
-                         // consent to talk to a different server at all.
+-        val activeServer = (ListenTogether.activePartyServerBase() ?: ListenTogether.effectiveIdleServerBase()).trim().trimEnd('/')
+-        val targetServer = inviteServer?.trim()?.trimEnd('/')
+-
+-        if (!targetServer.isNullOrBlank()) {
+-            if (!targetServer.equals(activeServer, ignoreCase = true)) {
+-                pendingServerSwitchInvite = code to targetServer
+-                return@LaunchedEffect
+-            }
+-        } else if (customServer.isNotBlank()) {
+-            pendingServerSwitchInvite = code to ""
++        val target = inviteServer?.trim()?.trimEnd('/')
++        if (!target.isNullOrBlank() && !target.equals(ListenTogether.defaultServer, true)) {
++            codeInput = ""
++            failure = "This invite uses a different server. Ask for a new BitChord party link."
++            onInviteHandled()
+             return@LaunchedEffect
+         }
+ 
+@@ -263,77 +247,10 @@ fun ListenTogetherScreen(
+         // The confirm sheet is what actually joins — the same one a typed
+         // code goes through, whether or not this device is already in a
+         // party.
+-        openPartyPreview(code, targetServer)
++        openPartyPreview(code, null)
+         onInviteHandled()
+     }
+ 
+-    pendingServerSwitchInvite?.let { (codeToJoin, serverToSet) ->
+-        val isSwitchToOfficial = serverToSet.isBlank()
+-        AlertDialog(
+-            onDismissRequest = {
+-                pendingServerSwitchInvite = null
+-                onInviteHandled()
+-            },
+-            title = {
+-                Text(
+-                    stringResource(
+-                        if (isSwitchToOfficial) {
+-                            R.string.listen_together_official_server_dialog_title
+-                        } else {
+-                            R.string.listen_together_custom_server_dialog_title
+-                        }
+-                    ),
+-                    style = MaterialTheme.typography.titleLarge,
+-                )
+-            },
+-            text = {
+-                Text(
+-                    if (isSwitchToOfficial) {
+-                        stringResource(R.string.listen_together_official_server_dialog_message, codeToJoin)
+-                    } else {
+-                        stringResource(
+-                            R.string.listen_together_custom_server_dialog_message,
+-                            serverToSet,
+-                            codeToJoin,
+-                        )
+-                    },
+-                    style = MaterialTheme.typography.bodyMedium,
+-                )
+-            },
+-            confirmButton = {
+-                TextButton(
+-                    onClick = {
+-                        val toJoin = codeToJoin
+-                        val toSet = serverToSet
+-                        pendingServerSwitchInvite = null
+-                        // Same next step as any other invite: the confirm
+-                        // sheet, not an immediate join. This dialog is only
+-                        // consent to talk to a different server at all.
 -                        openPartyPreview(toJoin, toSet.ifBlank { null })
-+                        openPartyPreview(toJoin, toSet.ifBlank { ListenTogether.defaultServer })
-                         onInviteHandled()
-                     },
-                 ) {
-@@ -357,7 +361,7 @@ fun ListenTogetherScreen(
-                     maxMembers = maxMembers,
-                     onMaxMembersChange = { maxMembers = it.coerceIn(2, 10) },
-                     busy = busy,
--                    enabled = signedIn && ListenTogether.hasServer,
-+                    enabled = canUseServer && ListenTogether.hasServer,
-                     error = failure,
-                     onCreate = {
-                         busy = true
-@@ -383,9 +387,9 @@ fun ListenTogetherScreen(
-                         failure = null
-                     },
-                     busy = busy,
--                    enabled = signedIn && ListenTogether.hasServer,
-+                    enabled = canUseServer && ListenTogether.hasServer,
-                     error = failure,
--                    onSubmit = { openPartyPreview(codeInput, null) },
-+                    onSubmit = { openPartyPreview(codeInput, customServer.takeIf { it.isNotBlank() }) },
-                 )
- 
-                 is PartySheet.Confirm -> JoinConfirmSheet(
-@@ -471,7 +475,7 @@ fun ListenTogetherScreen(
-         SettingsPageTitle(stringResource(R.string.listen_together))
- 
-         if (!signedIn) {
--            SettingsGroup(footer = stringResource(R.string.listen_together_sign_in_footer), topSpacing = 0.dp) {
-+            SettingsGroup(footer = "Official BitChord rooms need YouTube Music sign-in. On a Prism server you can use a nickname as a guest. Each phone still needs a playable music source.", topSpacing = 0.dp) {
-                 SettingsRow(
-                     icon = SfIcons.Login,
-                     title = stringResource(R.string.sign_in),
-@@ -484,7 +488,7 @@ fun ListenTogetherScreen(
-         if (!state.inParty) {
-             PartyLanding(
-                 avatarUrl = ListenTogether.myAvatarUrl(),
--                enabled = signedIn && ListenTogether.hasServer && !busy,
-+                enabled = canUseServer && ListenTogether.hasServer && !busy,
-                 // The last attempt's message does not belong on the next one.
-                 onCreate = {
-                     failure = null
-@@ -510,6 +514,7 @@ fun ListenTogetherScreen(
+-                        onInviteHandled()
+-                    },
+-                ) {
+-                    Text(
+-                        stringResource(R.string.listen_together_custom_server_switch_and_join),
+-                        color = MaterialTheme.colorScheme.primary,
+-                        fontWeight = FontWeight.Bold,
+-                    )
+-                }
+-            },
+-            dismissButton = {
+-                TextButton(
+-                    onClick = {
+-                        pendingServerSwitchInvite = null
+-                        onInviteHandled()
+-                    },
+-                ) {
+-                    Text(stringResource(R.string.cancel))
+-                }
+-            },
+-            containerColor = MaterialTheme.colorScheme.surface,
+-        )
+-    }
+-
+     sheet?.let { open ->
+         ModalBottomSheet(
+             onDismissRequest = {
+@@ -414,7 +331,7 @@ fun ListenTogetherScreen(
+                             // device where it is if the new party turns it
+                             // away.
+                             val problem = if (open.server != null || state.inParty) {
+-                                val target = ListenTogether.resolveSwitchTarget(open.server, customServer)
++                                val target = ListenTogether.defaultServer
+                                 when (
+                                     val switched = ListenTogether.switchPartyWithRecovery(
+                                         target,
+@@ -510,6 +427,7 @@ fun ListenTogetherScreen(
              // a thing to look back over while a party is running; on the page
              // that offers to start one it is a list of somebody else's evening,
              // under a button that has not been pressed yet.
-+            if (state.prismChat) PrismRoomChat(state)
++            PrismRoomChat(state)
              PartyActivityList(activity)
          }
  
-@@ -1119,3 +1124,44 @@ private fun elapsed(ms: Long): String {
+@@ -528,150 +446,10 @@ fun ListenTogetherScreen(
+             }
+         }
+ 
+-        // Last, and empty by default. Nobody setting up a party needs to think
+-        // about an address — there is one built in — so this is where somebody
+-        // running their own server comes looking, rather than the first thing
+-        // everybody else has to read past.
+-        //
+-        // A row and a dialog rather than a box sitting open on the page. An
+-        // address is typed once and then never again, and a field left on
+-        // screen has to explain itself continuously: what the Save beside it
+-        // applies to, why it greys out, what becomes of a half-typed address
+-        // when the page is scrolled away from. Behind a row there is nothing
+-        // half-typed to explain — the same shape as the ListenBrainz token.
+-        SettingsGroup(
+-            header = stringResource(R.string.listen_together_custom_server),
+-            footer = stringResource(R.string.listen_together_custom_server_footer),
+-        ) {
+-            SettingsRow(
+-                icon = SfIcons.Dns,
+-                title = stringResource(R.string.listen_together_custom_server),
+-                subtitleContent = {
+-                    Text(
+-                        text = customServer.ifBlank {
+-                            stringResource(R.string.listen_together_using_default)
+-                        },
+-                        style = MaterialTheme.typography.bodyMedium,
+-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+-                        maxLines = 1,
+-                        overflow = TextOverflow.Ellipsis,
+-                    )
+-                    if (customServer.isNotBlank()) {
+-                        Spacer(Modifier.height(4.dp))
+-                        ServerConnectionLine(connectionState)
+-                    }
+-                },
+-                // Locked while in a party: changing the address under a live
+-                // membership would leave this device holding a token for a
+-                // server it no longer talks to, and the party unable to say
+-                // why it went quiet.
+-                enabled = !state.inParty && !busy,
+-                onClick = onEditServer,
+-                trailing = if (busy) ({ Spinner() }) else null,
+-            )
+-        }
+-
+         Spacer(Modifier.height(32.dp))
+     }
+ }
+ 
+-/**
+- * Whether the party server is answering, before anything else on the screen.
+- *
+- * Every other failure in this feature looks the same from the outside — a code
+- * that will not create, a join that sits there — and most of the time the
+- * answer is simply that the server is asleep or unreachable. Saying so up front
+- * is the difference between a feature that looks broken and one that is waiting.
+- *
+- * Deliberately says nothing about *where* the server is. The address this build
+- * uses is not shown here, on the row below, or in any log — see
+- * [ListenTogether.customServerUrl].
+- */
+-@Composable
+-private fun ServerHealthRow(
+-    status: ListenTogether.ServerStatus,
+-    onRecheck: () -> Unit,
+-) {
+-    SettingsGroup {
+-        SettingsRow(
+-            icon = when (status.health) {
+-                ListenTogether.Health.ONLINE -> SfIcons.CloudDone
+-                ListenTogether.Health.OFFLINE -> SfIcons.CloudOff
+-                else -> SfIcons.Cloud
+-            },
+-            title = stringResource(R.string.listen_together_server),
+-            subtitle = when (status.health) {
+-                ListenTogether.Health.ONLINE ->
+-                    if (status.isFallback) {
+-                        stringResource(R.string.listen_together_server_online_fallback, status.latencyMs)
+-                    } else {
+-                        stringResource(R.string.listen_together_server_online, status.latencyMs)
+-                    }
+-                ListenTogether.Health.OFFLINE ->
+-                    stringResource(R.string.listen_together_server_offline)
+-                ListenTogether.Health.CHECKING ->
+-                    stringResource(R.string.listen_together_server_checking)
+-                ListenTogether.Health.UNKNOWN ->
+-                    stringResource(R.string.listen_together_server_unknown)
+-            },
+-            trailing = if (status.health == ListenTogether.Health.CHECKING) ({ Spinner() }) else null,
+-            onClick = onRecheck,
+-        )
+-    }
+-}
+-
+-/**
+- * Whether the address that was typed is actually answering.
+- *
+- * Under the address rather than in a toast, because the interesting case is the
+- * one nobody is watching for: a server that answered when it was saved and has
+- * since gone quiet. A toast for that would have to fire at a moment nobody
+- * asked anything, so it does not fire at all — this line simply reads
+- * differently the next time the page is opened.
+- */
+-@Composable
+-private fun ServerConnectionLine(connection: ServerConnectionState) {
+-    val (icon, tint, label) = when (connection) {
+-        ServerConnectionState.Checking -> Triple(
+-            null,
+-            MaterialTheme.colorScheme.onSurfaceVariant,
+-            stringResource(R.string.listen_together_server_checking),
+-        )
+-        is ServerConnectionState.CustomOnline -> Triple(
+-            SfIcons.CloudDone,
+-            MaterialTheme.colorScheme.primary,
+-            stringResource(R.string.listen_together_status_custom_online, connection.latencyMs),
+-        )
+-        is ServerConnectionState.CustomFallback -> Triple(
+-            SfIcons.CloudOff,
+-            MaterialTheme.colorScheme.error,
+-            stringResource(R.string.listen_together_status_custom_fallback, connection.latencyMs),
+-        )
+-        ServerConnectionState.Offline -> Triple(
+-            SfIcons.CloudOff,
+-            MaterialTheme.colorScheme.error,
+-            stringResource(R.string.listen_together_status_all_offline),
+-        )
+-        // Nothing to say: the row above already reads "using the built-in one".
+-        is ServerConnectionState.DefaultOnline -> return
+-    }
+-    Row(verticalAlignment = Alignment.CenterVertically) {
+-        if (icon == null) {
+-            Spinner(modifier = Modifier.size(14.dp))
+-        } else {
+-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(14.dp))
+-        }
+-        Spacer(Modifier.width(6.dp))
+-        Text(
+-            text = label,
+-            style = MaterialTheme.typography.bodySmall,
+-            color = tint,
+-            maxLines = 1,
+-            overflow = TextOverflow.Ellipsis,
+-        )
+-    }
+-}
+-
+ /**
+  * How long the newly made party sits on screen before the invite rises over it.
+  *
+@@ -1119,3 +897,47 @@ private fun elapsed(ms: Long): String {
      val seconds = total % 60
      return "%d:%02d".format(minutes, seconds)
  }
@@ -288,10 +546,11 @@ index 96ea8de6..23c3b388 100644
 +private fun PrismRoomChat(state: ListenTogether.State) {
 +    var draft by remember(state.code, state.you?.memberId) { mutableStateOf("") }
 +    var expanded by remember(state.code) { mutableStateOf(false) }
++    var retry by remember(state.code) { mutableStateOf(false) }
 +    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
 +        verticalArrangement = Arrangement.spacedBy(8.dp)) {
 +        Text("Room chat", style = MaterialTheme.typography.titleMedium)
-+        Text("Live for Prism listeners only. BitChord users can listen and share the queue. Messages disappear when you leave.",
++        Text("Prism listeners only. Messages pass through Prism’s chat service and disappear from this view when you leave. Names are unverified.",
 +            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 +        if (state.chat.size > 4) {
 +            TextButton(onClick = { expanded = !expanded }) {
@@ -304,22 +563,24 @@ index 96ea8de6..23c3b388 100644
 +                Text(line.text, style = MaterialTheme.typography.bodyMedium)
 +            }
 +        }
-+        val live = state.connection == ListenTogether.Connection.LIVE
++        val live = state.chatReady && state.connection == ListenTogether.Connection.LIVE
 +        androidx.compose.material3.OutlinedTextField(
 +            value = draft,
 +            onValueChange = { draft = it.take(280) },
 +            modifier = Modifier.fillMaxWidth(),
-+            placeholder = { Text(if (live) "Message the room" else "Reconnecting…") },
++            placeholder = { Text(if (live) "Message the room" else "Connecting to chat…") },
 +            maxLines = 3,
 +            trailingIcon = {
 +                TextButton(enabled = live && draft.isNotBlank(), onClick = {
-+                    if (ListenTogether.sendChat(draft)) draft = ""
++                    retry = !ListenTogether.sendChat(draft)
++                    if (!retry) draft = ""
 +                }) { Text("Send") }
 +            },
 +        )
++        if (retry) Text("Wait a moment and try again.", style = MaterialTheme.typography.bodySmall)
 +        Row {
 +            for (emoji in listOf("❤️", "🔥", "👏", "🎧")) {
-+                TextButton(enabled = live, onClick = { ListenTogether.sendChat(emoji) }) { Text(emoji) }
++                TextButton(enabled = live, onClick = { retry = !ListenTogether.sendChat(emoji) }) { Text(emoji) }
 +            }
 +        }
 +    }

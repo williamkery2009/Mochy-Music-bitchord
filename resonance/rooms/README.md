@@ -1,20 +1,15 @@
-# Prism Together
+# Listen Together with BitChord
 
-The [BitChord 1.11.1 backend](https://github.com/kushagrasinghx/BitChord/tree/7fea3d11b6e76d142ff78ce36fd24034c820cac0/backend) supplies the original protocol and synchronization. This fork adds a two-app invitation page, optional Prism guest profiles and ephemeral chat. The original license applies. The Android build applies `rooms/android.patch` after branding.
+Sign in with YouTube Music in each app. In Listen Together, create a party and send the six-character code. Friends enter it in **Join a party** in either Prism or official BitChord 1.11.1. Each listener needs their own playable music source. Older custom rooms and guest invites cannot transfer. Create a fresh party after upgrading.
 
-## Listen with a BitChord friend
+## Room chat
 
-1. Open **Settings → Listen Together → Use your own server** and enter the HTTPS address of the deployed room service. A sleeping free service can take a minute to respond. Open its `/healthz` page and retry if necessary.
-2. Start a party in Prism. A signed-out Prism listener can use a nickname on a server advertising guest access. A guest name is not a verified identity. Signed-in profiles still use the original profile and avatar flow.
-3. Share the **full link**. Friends using official BitChord 1.11.1 should sign in to YouTube Music and tap **Open in BitChord**. Review the server address and room preview before joining. If Android does not open it, enter the same server address manually and use the six-character code. Codes only work on the server that created them.
-4. Everyone needs a playable source. The server sends timing, track details and queue changes. It never distributes the audio. Different sources can return different versions.
+Prism connects to chat automatically while the official party is live. Open Listen Together to see messages and send text or emoji. Official BitChord clients share playback and the queue but have no chat UI. If chat is waking up or offline, music continues. When the member list changes, wait for the message field to reconnect.
 
-The stock client has its normal playback and queue controls, subject to host restrictions. It cannot display chat or reactions. Only opted-in Prism clients receive chat frames. The newest 50 messages are kept in the app's current room state, with no message history for new arrivals. Messages are visible to the room server and compatible participants. Avoid sharing private information or posting invitation links publicly. Share the invitation again after recreating an expired room.
+The app derives a channel label from the party code and sorted member IDs, plus a sender label for each member. It sends these labels and messages over TLS to prism-together-wk.onrender.com. It does not send the YouTube session, party token, original code, profile or queue to the relay. The relay can read message text. Display names come from the local roster and are unverified. A modified client in the room could impersonate another participant. Do not send sensitive information.
 
-## Operate the service
+The relay has no history or offline delivery. Each app keeps up to 50 messages in memory until leaving. A change to the roster creates a new channel for updated clients. Messages in flight may be lost during reconnection.
 
-The root Render blueprint uses one free Singapore web service, with automatic deploys off. No database is required. A restart clears rooms. A deployment does not replace the official service or change the settings on anyone's phone. The custom server can be removed after leaving the party.
+## Deployment
 
-The Dockerfile checks out the same pinned upstream release as the APK, applies `server.patch`, tests mixed clients and builds a Go binary. The default public origin comes from Render. For a local test use `docker build -t prism-rooms resonance/rooms` and `docker run --rm -p 127.0.0.1:8000:8000 -e PORT=8000 -e JAM_TRUST_PROXY=false prism-rooms`. Use HTTPS for guest clients.
-
-The mixed test runs an isolated server, joins three protocol clients, exercises the shared queue from the stock protocol, checks server-attributed chat and verifies both Android package links. It does not sign into a real YouTube account.
+The existing free Singapore Render service runs only the chat module. It exposes GET /healthz and a WebSocket at /chat. No database or official server modifications are needed. The Docker build runs the chat tests before compiling. Automatic deployments are disabled. The Android patch applies to BitChord 1.11.1 after branding and uses its default party service. The former custom server preference is cleared on startup.

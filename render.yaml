@@ -9,10 +9,3 @@ services:
     dockerfilePath: ./resonance/rooms/Dockerfile
     dockerContext: ./resonance/rooms
     healthCheckPath: /healthz
-    envVars:
-      - key: JAM_TRUST_PROXY
-        value: "true"
-      - key: JAM_MAX_PARTIES
-        value: "50"
-      - key: JAM_CREATE_RATE_PER_MINUTE
-        value: "2"
