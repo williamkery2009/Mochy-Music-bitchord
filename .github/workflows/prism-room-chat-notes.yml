@@ -1,0 +1,29 @@
+name: Correct Prism upgrade instructions
+on:
+  push:
+    branches: [publish-prism-room-chat]
+    paths: ['.github/workflows/prism-room-chat-notes.yml']
+permissions:
+  contents: write
+jobs:
+  notes:
+    if: github.repository == 'williamkery2009/Resonance-Prism'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Update the upgrade warning without changing any release assets
+        run: |
+          set -euo pipefail
+          gh release view prism-v0.9.0-room-chat --repo "$GITHUB_REPOSITORY" --json body --jq .body > old.md
+          python - <<'PY'
+          from pathlib import Path
+          source = Path("old.md").read_text()
+          marker = "**Before updating:** Export your data under **Settings → Backup and Restore**. The APK signing certificate matches the previous GitHub release."
+          replacement = "**Upgrading from the previous GitHub release?** I verified that the APK signing certificates differ. Android won't install this over that build. Export your data in **Settings → Backup and Restore → Export data** and confirm the backup before removing anything. Downloaded audio is not included in the backup."
+          if marker not in source:
+              raise SystemExit("Expected warning not found; review the current release instead of overwriting it.")
+          Path("notes.md").write_text(source.replace(marker,replacement,1))
+          PY
+          gh release edit prism-v0.9.0-room-chat --repo "$GITHUB_REPOSITORY" --notes-file notes.md
