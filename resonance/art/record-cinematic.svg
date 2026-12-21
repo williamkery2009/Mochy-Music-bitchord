@@ -1,0 +1,197 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="486" viewBox="0 0 1200 486" role="img" aria-labelledby="title description">
+  <title id="title">Resonance Prism</title>
+  <desc id="description">Color bends through the spinning grooves of a glass record beside a small audio spectrum.</desc>
+  <defs>
+    <linearGradient id="night" x2="100%" y2="100%"><stop stop-color="#111826"/><stop offset=".57" stop-color="#080a12"/><stop offset="1" stop-color="#201323"/></linearGradient>
+    <radialGradient id="ambient-blue"><stop stop-color="#626cde" stop-opacity=".75"/><stop offset="1" stop-color="#352f75" stop-opacity="0"/></radialGradient>
+    <radialGradient id="ambient-coral"><stop stop-color="#e58b79" stop-opacity=".46"/><stop offset="1" stop-color="#984456" stop-opacity="0"/></radialGradient>
+    <linearGradient id="glass" x2="100%" y2="100%"><stop stop-color="#7b9dd3" stop-opacity=".62"/><stop offset=".36" stop-color="#1e2a4f"/><stop offset=".66" stop-color="#2f2864"/><stop offset="1" stop-color="#c88fac" stop-opacity=".67"/></linearGradient>
+    <linearGradient id="rim" x2="100%" y2="100%"><stop stop-color="#b4e4ff"/><stop offset=".31" stop-color="#585eb8"/><stop offset=".59" stop-color="#a6a6fc"/><stop offset=".84" stop-color="#ffd2a8"/><stop offset="1" stop-color="#b96286"/></linearGradient>
+    <linearGradient id="text" x2="0%" y2="100%"><stop stop-color="#fff"/><stop offset="1" stop-color="#c6caf7"/></linearGradient>
+    <linearGradient id="meter" gradientUnits="userSpaceOnUse" x1="67" x2="370"><stop stop-color="#94dbff"/><stop offset=".48" stop-color="#afa5ff"/><stop offset=".76" stop-color="#d5a2f0"/><stop offset="1" stop-color="#ffc29a"/></linearGradient>
+    <linearGradient id="sheen"><stop stop-color="#8ecfff" stop-opacity="0"/><stop offset=".36" stop-color="#87c4ff" stop-opacity=".15"/><stop offset=".55" stop-color="#b9e2ff" stop-opacity=".92"/><stop offset=".68" stop-color="#be99ff" stop-opacity=".56"/><stop offset="1" stop-color="#ffb69b" stop-opacity="0"/></linearGradient>
+    <linearGradient id="prismatic" x2="100%" y2="100%"><stop stop-color="#80d7ff" stop-opacity="0"/><stop offset=".26" stop-color="#9cddff"/><stop offset=".56" stop-color="#b39dff"/><stop offset=".77" stop-color="#ffad99"/><stop offset="1" stop-color="#ffd1b3" stop-opacity="0"/></linearGradient>
+    <radialGradient id="flare"><stop stop-color="#fff"/><stop offset=".14" stop-color="#d7eaff"/><stop offset=".36" stop-color="#adc5ff" stop-opacity=".65"/><stop offset="1" stop-color="#9da5ff" stop-opacity="0"/></radialGradient>
+    <pattern id="speck" width="9" height="9" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".45" fill="#bed1ff" opacity=".12"/><circle cx="5" cy="7" r=".35" fill="#c6c4ff" opacity=".13"/></pattern>
+    <clipPath id="frame"><rect x="1" y="1" width="1198" height="484" rx="28"/></clipPath>
+    <clipPath id="record"><circle r="229"/></clipPath>
+    <filter id="soft"><feGaussianBlur stdDeviation="11"/></filter>
+  </defs>
+  <style>
+    @media (prefers-reduced-motion: no-preference) {
+      #groove-motion, #orbit { animation:spin 12s linear infinite; }
+      #orbit { animation-delay:-2s; }
+      #refractions { animation:spin-back 12s linear infinite; }
+      #sweep { animation:sweep 12s ease-in-out infinite; }
+      #ambient { transform-origin:850px 230px; animation:bloom 12s ease-in-out infinite; }
+      #spectrum rect { transform-box:fill-box; transform-origin:center; animation:level 3s ease-in-out infinite; animation-delay:var(--offset); }
+      #signal { animation:breathe 3s ease-in-out infinite; }
+      #trace { animation:trace 12s linear infinite; }
+    }
+    @keyframes spin { to { transform:rotate(360deg); } }
+    @keyframes spin-back { from { transform:rotate(14deg); } to { transform:rotate(-346deg); } }
+    @keyframes sweep { 0%,100% { transform:translate(-116px); opacity:.08; } 50% { transform:translate(143px); opacity:.83; } }
+    @keyframes bloom { 0%,100% { transform:translate(-20px,10px) scale(.94); opacity:.69; } 50% { transform:translate(28px,-14px) scale(1.12); opacity:1; } }
+    @keyframes level { 0%,100% { transform:scaleY(.56); opacity:.62; } 19% { transform:scaleY(1.16); opacity:1; } 41% { transform:scaleY(.72); opacity:.85; } 67% { transform:scaleY(1.42); opacity:1; } 83% { transform:scaleY(.64); opacity:.73; } }
+    @keyframes breathe { 0%,100% { opacity:.34; } 50% { opacity:1; } }
+    @keyframes trace { to { stroke-dashoffset:-120; } }
+  </style>
+  <g clip-path="url(#frame)">
+    <rect width="1200" height="486" fill="url(#night)"/>
+    <g id="ambient"><ellipse cx="834" cy="215" rx="397" ry="239" fill="url(#ambient-blue)"/><ellipse cx="1024" cy="378" rx="297" ry="201" fill="url(#ambient-coral)"/></g>
+    <rect width="1200" height="486" fill="url(#speck)"/>
+    <path d="M521 420C690 474 967 463 1159 342 M546 405C720 445 964 413 1151 313" fill="none" stroke="#c1aeff" stroke-opacity=".16"/>
+    <path id="trace" d="M521 420C690 474 967 463 1159 342" fill="none" stroke="#e4bdff" stroke-opacity=".72" stroke-dasharray="5 115" pathLength="120" stroke-linecap="round"/>
+    <g transform="translate(859 244) rotate(-21) scale(1 .61)">
+      <ellipse cy="35" rx="254" ry="220" opacity=".83" fill="#080a18" filter="url(#soft)"/>
+      <circle r="245" fill="none" stroke="#b7acff" opacity=".29"/>
+      <g fill="#d6dcff">
+        <circle cx="245.00" cy="0.00" r="2.65" opacity="0.9"/>
+        <circle cx="243.46" cy="27.43" r="0.95" opacity="0.3"/>
+        <circle cx="238.86" cy="54.52" r="0.95" opacity="0.3"/>
+        <circle cx="231.25" cy="80.92" r="0.95" opacity="0.3"/>
+        <circle cx="220.74" cy="106.30" r="0.95" opacity="0.3"/>
+        <circle cx="207.45" cy="130.35" r="0.95" opacity="0.3"/>
+        <circle cx="191.55" cy="152.76" r="0.95" opacity="0.3"/>
+        <circle cx="173.24" cy="173.24" r="0.95" opacity="0.3"/>
+        <circle cx="152.76" cy="191.55" r="0.95" opacity="0.3"/>
+        <circle cx="130.35" cy="207.45" r="0.95" opacity="0.3"/>
+        <circle cx="106.30" cy="220.74" r="0.95" opacity="0.3"/>
+        <circle cx="80.92" cy="231.25" r="0.95" opacity="0.3"/>
+        <circle cx="54.52" cy="238.86" r="0.95" opacity="0.3"/>
+        <circle cx="27.43" cy="243.46" r="0.95" opacity="0.3"/>
+        <circle cx="0.00" cy="245.00" r="2.65" opacity="0.9"/>
+        <circle cx="-27.43" cy="243.46" r="0.95" opacity="0.3"/>
+        <circle cx="-54.52" cy="238.86" r="0.95" opacity="0.3"/>
+        <circle cx="-80.92" cy="231.25" r="0.95" opacity="0.3"/>
+        <circle cx="-106.30" cy="220.74" r="0.95" opacity="0.3"/>
+        <circle cx="-130.35" cy="207.45" r="0.95" opacity="0.3"/>
+        <circle cx="-152.76" cy="191.55" r="0.95" opacity="0.3"/>
+        <circle cx="-173.24" cy="173.24" r="0.95" opacity="0.3"/>
+        <circle cx="-191.55" cy="152.76" r="0.95" opacity="0.3"/>
+        <circle cx="-207.45" cy="130.35" r="0.95" opacity="0.3"/>
+        <circle cx="-220.74" cy="106.30" r="0.95" opacity="0.3"/>
+        <circle cx="-231.25" cy="80.92" r="0.95" opacity="0.3"/>
+        <circle cx="-238.86" cy="54.52" r="0.95" opacity="0.3"/>
+        <circle cx="-243.46" cy="27.43" r="0.95" opacity="0.3"/>
+        <circle cx="-245.00" cy="0.00" r="2.65" opacity="0.9"/>
+        <circle cx="-243.46" cy="-27.43" r="0.95" opacity="0.3"/>
+        <circle cx="-238.86" cy="-54.52" r="0.95" opacity="0.3"/>
+        <circle cx="-231.25" cy="-80.92" r="0.95" opacity="0.3"/>
+        <circle cx="-220.74" cy="-106.30" r="0.95" opacity="0.3"/>
+        <circle cx="-207.45" cy="-130.35" r="0.95" opacity="0.3"/>
+        <circle cx="-191.55" cy="-152.76" r="0.95" opacity="0.3"/>
+        <circle cx="-173.24" cy="-173.24" r="0.95" opacity="0.3"/>
+        <circle cx="-152.76" cy="-191.55" r="0.95" opacity="0.3"/>
+        <circle cx="-130.35" cy="-207.45" r="0.95" opacity="0.3"/>
+        <circle cx="-106.30" cy="-220.74" r="0.95" opacity="0.3"/>
+        <circle cx="-80.92" cy="-231.25" r="0.95" opacity="0.3"/>
+        <circle cx="-54.52" cy="-238.86" r="0.95" opacity="0.3"/>
+        <circle cx="-27.43" cy="-243.46" r="0.95" opacity="0.3"/>
+        <circle cx="-0.00" cy="-245.00" r="2.65" opacity="0.9"/>
+        <circle cx="27.43" cy="-243.46" r="0.95" opacity="0.3"/>
+        <circle cx="54.52" cy="-238.86" r="0.95" opacity="0.3"/>
+        <circle cx="80.92" cy="-231.25" r="0.95" opacity="0.3"/>
+        <circle cx="106.30" cy="-220.74" r="0.95" opacity="0.3"/>
+        <circle cx="130.35" cy="-207.45" r="0.95" opacity="0.3"/>
+        <circle cx="152.76" cy="-191.55" r="0.95" opacity="0.3"/>
+        <circle cx="173.24" cy="-173.24" r="0.95" opacity="0.3"/>
+        <circle cx="191.55" cy="-152.76" r="0.95" opacity="0.3"/>
+        <circle cx="207.45" cy="-130.35" r="0.95" opacity="0.3"/>
+        <circle cx="220.74" cy="-106.30" r="0.95" opacity="0.3"/>
+        <circle cx="231.25" cy="-80.92" r="0.95" opacity="0.3"/>
+        <circle cx="238.86" cy="-54.52" r="0.95" opacity="0.3"/>
+        <circle cx="243.46" cy="-27.43" r="0.95" opacity="0.3"/>
+      </g>
+      <circle cy="9" r="231" fill="#0b1129" stroke="#625197" stroke-width="3.5"/>
+      <circle cy="4" r="230" fill="#1c2447" stroke="#ccace7" stroke-width="1.3"/>
+      <circle r="229" fill="url(#glass)" stroke="url(#rim)" stroke-width="2.7"/>
+      <g clip-path="url(#record)">
+        <g id="refractions">
+          <path d="M-255 0H255 M-260 26H260" stroke="url(#prismatic)" stroke-width="15" opacity=".48" filter="url(#soft)"/>
+          <path d="M-236 1L238 -77L233 9L-236 26Z" fill="url(#sheen)" opacity=".81"/>
+          <path d="M-237 22L233 48 M-235 33L232 70 M-238 -20L230 -51" fill="none" stroke="url(#prismatic)" opacity=".65" stroke-width="1.4"/>
+        </g>
+        <g id="sweep" opacity=".45"><path d="M-43 -270H53L-92 270H-174Z" fill="url(#sheen)" filter="url(#soft)"/></g>
+      </g>
+      <g fill="none" stroke="#ccd9ff">
+        <circle r="72" stroke-opacity="0.34"/>
+        <circle r="82" stroke-opacity="0.15"/>
+        <circle r="92" stroke-opacity="0.15"/>
+        <circle r="102" stroke-opacity="0.34"/>
+        <circle r="112" stroke-opacity="0.15"/>
+        <circle r="122" stroke-opacity="0.15"/>
+        <circle r="132" stroke-opacity="0.34"/>
+        <circle r="142" stroke-opacity="0.15"/>
+        <circle r="152" stroke-opacity="0.15"/>
+        <circle r="162" stroke-opacity="0.34"/>
+        <circle r="172" stroke-opacity="0.15"/>
+        <circle r="182" stroke-opacity="0.15"/>
+        <circle r="192" stroke-opacity="0.34"/>
+        <circle r="202" stroke-opacity="0.15"/>
+        <circle r="212" stroke-opacity="0.15"/>
+        <circle r="222" stroke-opacity="0.34"/>
+      </g>
+      <g id="groove-motion" fill="none" stroke-linecap="round">
+        <circle r="216" pathLength="360" stroke="#bddaff" opacity=".67" stroke-dasharray="72 288" stroke-width="2.3"/>
+        <circle r="207" pathLength="360" stroke="#bdadff" opacity=".65" stroke-dasharray="103 257" stroke-dashoffset="-107"/>
+        <circle r="196" pathLength="360" stroke="#ffc5ae" opacity=".84" stroke-dasharray="61 299" stroke-dashoffset="-218" stroke-width="1.8"/>
+        <circle r="158" pathLength="360" stroke="#b4dcff" opacity=".73" stroke-dasharray="39 321" stroke-dashoffset="-22" stroke-width="1.4"/>
+        <circle r="119" pathLength="360" stroke="#bdaaff" opacity=".76" stroke-dasharray="25 335" stroke-dashoffset="-93"/>
+      </g>
+      <g transform="rotate(-50)">
+        <g id="orbit">
+          <path d="M191 -119A225 225 0 0 1 225 0" stroke="url(#rim)" stroke-width="3" fill="none" stroke-linecap="round"/>
+          <circle cx="225" r="32" fill="url(#flare)"/>
+          <path d="M217 0h16m-8 -9v18" stroke="#e8f2ff" stroke-width="1.2" stroke-linecap="round"/>
+        </g>
+      </g>
+      <circle r="66" fill="#12162a" stroke="url(#rim)" stroke-width="1.7"/>
+      <circle r="56" fill="none" stroke="#9da7dc" opacity=".55"/>
+      <circle r="10" fill="#090b14" stroke="#d7d6ff" stroke-width="1.6"/>
+      <path d="M-27 -18L0 -48L27 -18L0 -28Z M-27 18L0 48L27 18L0 28Z" fill="#bacaff" opacity=".65"/>
+    </g>
+    <g font-family="system-ui,-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif">
+      <path d="M66 75L79 53L92 75H66Z M73.5 75L85.5 61" fill="none" stroke="#c1cbff" stroke-width="1.9" stroke-linejoin="round"/>
+      <text x="110" y="72" font-size="17" font-weight="650" letter-spacing="4" fill="#d3daf7">MUSIC FOR ANDROID</text>
+      <text x="60" y="207" font-size="84" font-weight="690" letter-spacing="-4.5" fill="url(#text)">Resonance</text>
+      <text x="57" y="313" font-size="125" font-weight="720" letter-spacing="-7" fill="url(#text)">Prism</text>
+      <text x="66" y="362" font-size="22" font-weight="425" letter-spacing=".12" fill="#aebbe1">Make it sound like you.</text>
+      <g id="spectrum" fill="url(#meter)">
+        <rect x="67" y="409.66" width="3.6" height="4.68" rx="1.8" style="--offset:-0.000s"/>
+        <rect x="77" y="405.96" width="3.6" height="12.08" rx="1.8" style="--offset:-0.173s"/>
+        <rect x="87" y="407.68" width="3.6" height="8.64" rx="1.8" style="--offset:-0.346s"/>
+        <rect x="97" y="403.79" width="3.6" height="16.42" rx="1.8" style="--offset:-0.519s"/>
+        <rect x="107" y="405.26" width="3.6" height="13.47" rx="1.8" style="--offset:-0.692s"/>
+        <rect x="117" y="406.59" width="3.6" height="10.82" rx="1.8" style="--offset:-0.865s"/>
+        <rect x="127" y="402.26" width="3.6" height="19.49" rx="1.8" style="--offset:-1.038s"/>
+        <rect x="137" y="403.27" width="3.6" height="17.46" rx="1.8" style="--offset:-1.211s"/>
+        <rect x="147" y="404.15" width="3.6" height="15.70" rx="1.8" style="--offset:-1.384s"/>
+        <rect x="157" y="399.45" width="3.6" height="25.11" rx="1.8" style="--offset:-1.557s"/>
+        <rect x="167" y="400.22" width="3.6" height="23.56" rx="1.8" style="--offset:-1.730s"/>
+        <rect x="177" y="401.04" width="3.6" height="21.91" rx="1.8" style="--offset:-1.903s"/>
+        <rect x="187" y="396.51" width="3.6" height="30.98" rx="1.8" style="--offset:-2.076s"/>
+        <rect x="197" y="397.70" width="3.6" height="28.61" rx="1.8" style="--offset:-2.249s"/>
+        <rect x="207" y="393.68" width="3.6" height="36.64" rx="1.8" style="--offset:-2.422s"/>
+        <rect x="217" y="395.50" width="3.6" height="33.00" rx="1.8" style="--offset:-2.595s"/>
+        <rect x="227" y="397.68" width="3.6" height="28.64" rx="1.8" style="--offset:-2.768s"/>
+        <rect x="237" y="394.70" width="3.6" height="34.61" rx="1.8" style="--offset:-2.941s"/>
+        <rect x="247" y="397.51" width="3.6" height="28.98" rx="1.8" style="--offset:-3.114s"/>
+        <rect x="257" y="400.54" width="3.6" height="22.91" rx="1.8" style="--offset:-3.287s"/>
+        <rect x="267" y="398.22" width="3.6" height="27.56" rx="1.8" style="--offset:-3.460s"/>
+        <rect x="277" y="401.45" width="3.6" height="21.11" rx="1.8" style="--offset:-3.633s"/>
+        <rect x="287" y="404.65" width="3.6" height="14.70" rx="1.8" style="--offset:-3.806s"/>
+        <rect x="297" y="402.27" width="3.6" height="19.46" rx="1.8" style="--offset:-3.979s"/>
+        <rect x="307" y="405.26" width="3.6" height="13.49" rx="1.8" style="--offset:-4.152s"/>
+        <rect x="317" y="402.59" width="3.6" height="18.82" rx="1.8" style="--offset:-4.325s"/>
+        <rect x="327" y="405.26" width="3.6" height="13.47" rx="1.8" style="--offset:-4.498s"/>
+        <rect x="337" y="407.79" width="3.6" height="8.42" rx="1.8" style="--offset:-4.671s"/>
+        <rect x="347" y="404.68" width="3.6" height="14.64" rx="1.8" style="--offset:-4.844s"/>
+        <rect x="357" y="406.96" width="3.6" height="10.08" rx="1.8" style="--offset:-5.017s"/>
+        <rect x="367" y="409.16" width="3.6" height="5.68" rx="1.8" style="--offset:-5.190s"/>
+      </g>
+      <circle id="signal" cx="396" cy="412" r="3.1" fill="#ffd0ad"/>
+    </g>
+  </g>
+  <rect x="1" y="1" width="1198" height="484" rx="28" fill="none" stroke="#b3c8fa" stroke-opacity=".31"/>
+</svg>

@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/williamkery2009/Resonance-Prism/cb62035c3909da4dd426c69e43bd2dda8a4bb0f7/resonance/art/record-motion.svg">
-    <img src="https://raw.githubusercontent.com/williamkery2009/Resonance-Prism/cb62035c3909da4dd426c69e43bd2dda8a4bb0f7/resonance/art/record.webp" width="100%" alt="Resonance Prism — a glass record catching light along its grooves">
+    <source media="(prefers-reduced-motion: no-preference)" srcset="resonance/art/record-cinematic.svg">
+    <img src="resonance/art/record-cinematic-still.svg" width="100%" alt="Resonance Prism: a glass record with shifting prisms of light and a miniature audio spectrum">
   </picture>
 </p>
 
@@ -37,7 +37,7 @@ Prism is my fork of [Mochy Music](https://github.com/realidkroo/Mochy-Music) by 
 
 **The queue** stays in place when you switch sources with Force Play. Turn on AutoMix to blend one track into the next.
 
-**Listen Together** lets friends on Prism and BitChord share a queue. Sign in with YouTube Music, create a party and share the six-character code. [Room chat](https://github.com/williamkery2009/Resonance-Prism/blob/resonance-prism/resonance/rooms/README.md) opens automatically for Prism listeners in the preview.
+**Listen Together** lets friends on Prism and BitChord share a queue. Sign in with YouTube Music, create a party and share the six-character code. [Room chat](https://github.com/williamkery2009/Resonance-Prism/blob/resonance-prism/resonance/rooms/README.md) is invite-only for Prism listeners. The host shares a separate one-time chat code.
 
 **Personal tunes** are seven EQ settings you can share in a single line. In the preview, open **Settings → Request a tune** and tell me what you hear. I’ll send back a code you can try and undo.
 
