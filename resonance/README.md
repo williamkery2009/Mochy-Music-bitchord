@@ -1,6 +1,6 @@
 ## Resonance Prism · BitChord 1.11.1
 
-[William Kery’s fork](https://github.com/williamkery2009/Mochy-Music-bitchord/tree/resonance-prism) combines [BitChord by Kushagra Singh](https://github.com/kushagrasinghx/BitChord/tree/7fea3d11b6e76d142ff78ce36fd24034c820cac0) with audio effects adapted from [Mochy Music by realidkroo](https://github.com/realidkroo/Mochy-Music). The original BitChord artwork and Settings links remain. The root README preserves Mochy’s original documentation, ViviMusic and Metrolist acknowledgements and contributor credits. The Orchard-derived transition code retains its AGPL notices. See the project licenses and individual source headers.
+[William Kery’s fork](https://github.com/williamkery2009/Mochy-Music-bitchord/tree/resonance-prism) combines [BitChord by Kushagra Singh](https://github.com/kushagrasinghx/BitChord/tree/7fea3d11b6e76d142ff78ce36fd24034c820cac0) with audio effects adapted from [Mochy Music by realidkroo](https://github.com/realidkroo/Mochy-Music). The original BitChord artwork and Settings links remain. The [root credits](../README.md#credits-and-licenses) link to the original documentation and complete contributor list. The Orchard-derived transition code retains its AGPL notices. See the project licenses and individual source headers.
 
 ### What changed
 
