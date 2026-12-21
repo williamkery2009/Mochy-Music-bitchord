@@ -1,0 +1,326 @@
+diff --git a/app/src/main/java/com/music/bitchord/data/listentogether/ListenTogether.kt b/app/src/main/java/com/music/bitchord/data/listentogether/ListenTogether.kt
+index 47677694..9454e076 100644
+--- a/app/src/main/java/com/music/bitchord/data/listentogether/ListenTogether.kt
++++ b/app/src/main/java/com/music/bitchord/data/listentogether/ListenTogether.kt
+@@ -166,7 +166,11 @@ object ListenTogether {
+ 
+     enum class Connection { OFFLINE, CONNECTING, LIVE }
+ 
++    data class ChatLine(val name: String, val text: String)
++
+     data class State(
++        val prismChat: Boolean = false,
++        val chat: List<ChatLine> = emptyList(),
+         val code: String? = null,
+         val you: PartyMember? = null,
+         val members: List<PartyMember> = emptyList(),
+@@ -801,7 +805,31 @@ object ListenTogether {
+     }
+ 
+     /** Whether this device has an account it can jam as. */
+-    fun canJoin(): Boolean = identity() != null
++    fun canJoin(): Boolean = identity() != null || _state.value.inParty
++
++    // The official service retains its normal sign-in flow. Only servers
++    // explicitly advertising guest participation receive a guest identity.
++    private suspend fun joinIdentity(nickname: String, base: String): Identity? {
++        identity(nickname, base)?.let { return it }
++        if (BitChordApplication.authStore.isSignedIn || base.equals(defaultServer, true) ||
++            !base.startsWith("https://", ignoreCase = true)) return null
++        val supported = try {
++            val res = http.get("$base/healthz") { timeout { requestTimeoutMillis = 80000L } }
++            res.status.isSuccess() && json.parseToJsonElement(res.bodyAsText())
++                .jsonObject["prismGuests"]?.toString() == "true"
++        } catch (e: CancellationException) {
++            throw e
++        } catch (_: Exception) { false }
++        if (!supported) return null
++        val key = pseudonymSecret() ?: return null
++        val user = PartyPseudonyms.derive(key, base, "guest")
++        return Identity(
++            userId = user,
++            deviceId = PartyPseudonyms.derive(key, base, "device:${deviceId()}"),
++            name = nickname.trim().ifBlank { "Guest ${user.take(4)}" },
++            avatar = null,
++        )
++    }
+ 
+     fun nickname(): String = prefs.getString(KEY_NICKNAME, null).orEmpty()
+ 
+@@ -821,7 +849,7 @@ object ListenTogether {
+     // ------------------------------------------------------------ joining --
+ 
+     suspend fun createParty(nickname: String = nickname(), maxMembers: Int = 5): Result<String> = switchMutex.withLock {
+-        val primary = effectiveIdleServerBase()
++        val primary = _customServer.value.ifBlank { effectiveIdleServerBase() }
+         val primaryNormalized = resolveHttpBase(primary)
+         val attempt = runCatching {
+             doCreateOnServer(primaryNormalized, nickname, maxMembers)
+@@ -833,7 +861,7 @@ object ListenTogether {
+ 
+         val failure = attempt.exceptionOrNull() ?: return@withLock Result.failure(IllegalStateException("Unknown create failure"))
+ 
+-        if (normalizeServerBase(primary) != defaultServer && isEligibleForFallback(failure)) {
++        if (_customServer.value.isBlank() && normalizeServerBase(primary) != defaultServer && isEligibleForFallback(failure)) {
+             Log.w(TAG, "createParty failed on custom server, falling back to default: ${redact(failure.message)}")
+             val fallbackNormalized = resolveHttpBase(defaultServer)
+             val fallbackAttempt = runCatching {
+@@ -852,7 +880,7 @@ object ListenTogether {
+     }
+ 
+     private suspend fun doCreateOnServer(serverBase: String, nickname: String, maxMembers: Int): String {
+-        val who = identity(nickname, serverBase) ?: throw PartyException("not_signed_in", "Sign in to listen together.")
++        val who = joinIdentity(nickname, serverBase) ?: throw PartyException("not_signed_in", "Sign in for BitChord, or choose an online Prism server with guest access.")
+         if (serverBase.isBlank()) throw PartyException("no_server", "Set the party server address first.")
+         val membership = post(
+             "$serverBase/api/parties",
+@@ -905,7 +933,7 @@ object ListenTogether {
+     }
+ 
+     private suspend fun doJoinOnServer(serverBase: String, code: String, nickname: String): String {
+-        val who = identity(nickname, serverBase) ?: throw PartyException("not_signed_in", "Sign in to listen together.")
++        val who = joinIdentity(nickname, serverBase) ?: throw PartyException("not_signed_in", "Sign in for BitChord, or choose an online Prism server with guest access.")
+         if (serverBase.isBlank()) throw PartyException("no_server", "Set the party server address first.")
+         val cleaned = code.filter { it.isLetterOrDigit() }.uppercase()
+         if (cleaned.length != CODE_LENGTH) {
+@@ -915,7 +943,7 @@ object ListenTogether {
+         val membership = post(
+             "$serverBase/api/parties/$cleaned/join",
+             JoinRequest(who.userId, who.deviceId, who.name, who.avatar),
+-            storedTokenFor(cleaned),
++            storedTokenFor(cleaned)?.takeIf { activePartyServerBase == serverBase },
+         )
+ 
+         withContext(NonCancellable) {
+@@ -986,11 +1014,11 @@ object ListenTogether {
+                 }
+             }
+ 
+-            val who = identity(nickname, targetBase)
++            val who = joinIdentity(nickname, targetBase)
+                 ?: return@withContext if (_state.value.inParty) {
+-                    SwitchPartyResult.TargetFailedRecovered(_state.value.code.orEmpty(), "Sign in to listen together.")
++                    SwitchPartyResult.TargetFailedRecovered(_state.value.code.orEmpty(), "Sign in for BitChord, or choose an online Prism server with guest access.")
+                 } else {
+-                    SwitchPartyResult.TargetFailedNoParty("Sign in to listen together.")
++                    SwitchPartyResult.TargetFailedNoParty("Sign in for BitChord, or choose an online Prism server with guest access.")
+                 }
+ 
+             val cleanedTargetCode = targetCode.filter { it.isLetterOrDigit() }.uppercase()
+@@ -1020,7 +1048,7 @@ object ListenTogether {
+                 post(
+                     "$targetBase/api/parties/$cleanedTargetCode/join",
+                     JoinRequest(who.userId, who.deviceId, who.name, who.avatar),
+-                    storedTokenFor(cleanedTargetCode),
++                    storedTokenFor(cleanedTargetCode)?.takeIf { oldServerBase == targetBase },
+                 )
+             }
+ 
+@@ -1163,6 +1191,18 @@ object ListenTogether {
+         send(frame)
+     }
+ 
++    fun sendChat(text: String): Boolean {
++        val current = _state.value
++        val body = text.trim()
++        if (!current.prismChat || current.connection != Connection.LIVE || session == null ||
++            body.isEmpty() || body.length > 280) return false
++        send(buildJsonObject {
++            put("type", "prismChat")
++            put("text", body)
++        })
++        return true
++    }
++
+     private fun send(frame: JsonObject) {
+         val live = session ?: return
+         scope.launch {
+@@ -1254,7 +1294,8 @@ object ListenTogether {
+             try {
+                 _state.update { it.copy(connection = Connection.CONNECTING) }
+                 http.webSocket(
+-                    urlString = "${wsBase()}/ws/parties/$code",
++                    urlString = "${wsBase()}/ws/parties/$code" +
++                        (if (activePartyServerBase == defaultServer) "" else "?prism=1"),
+                     request = { header("Authorization", "Bearer $held") },
+                 ) {
+                     session = this
+@@ -1263,7 +1304,7 @@ object ListenTogether {
+                     launch { pingLoop() }
+                     launch { reportLoop() }
+                     for (frame in incoming) {
+-                        if (frame is Frame.Text) onFrame(frame.readText())
++                        if (frame is Frame.Text && token == held) onFrame(frame.readText())
+                     }
+                 }
+             } catch (cancelled: CancellationException) {
+@@ -1271,7 +1312,7 @@ object ListenTogether {
+             } catch (failure: Exception) {
+                 Log.w(TAG, "party socket dropped: ${redact(failure.message)}")
+             } finally {
+-                session = null
++                if (token == held) session = null
+             }
+             if (!currentScopeActive()) return
+             _state.update { it.copy(connection = Connection.CONNECTING) }
+@@ -1345,6 +1386,18 @@ object ListenTogether {
+         val received = clock.nowMs()
+         val frame = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
+         when (frame["type"]?.jsonPrimitive?.content) {
++            "prismChat" -> {
++                val code = frame["code"]?.jsonPrimitive?.content ?: return
++                val name = frame["name"]?.jsonPrimitive?.content?.take(80) ?: return
++                val body = frame["text"]?.jsonPrimitive?.content?.take(280) ?: return
++                _state.update {
++                    if (!it.prismChat || it.code != code) it
++                    else it.copy(chat = (it.chat + ChatLine(name, body)).takeLast(50))
++                }
++            }
++            "prismSlow" -> _state.update {
++                it.copy(error = "Message not sent. Wait a moment before sending again.")
++            }
+             "welcome" -> {
+                 val party = frame["party"]?.let {
+                     runCatching { json.decodeFromJsonElement(PartySnapshot.serializer(), it) }.getOrNull()
+@@ -1353,6 +1406,7 @@ object ListenTogether {
+                     runCatching { json.decodeFromJsonElement(PartyMember.serializer(), it) }.getOrNull()
+                 }
+                 _state.update { it.copy(
++                    prismChat = frame["prismChat"]?.toString() == "true",
+                     code = party.code,
+                     you = you ?: it.you,
+                     members = party.members,
+diff --git a/app/src/main/java/com/music/bitchord/ui/screens/ListenTogetherScreen.kt b/app/src/main/java/com/music/bitchord/ui/screens/ListenTogetherScreen.kt
+index 96ea8de6..23c3b388 100644
+--- a/app/src/main/java/com/music/bitchord/ui/screens/ListenTogetherScreen.kt
++++ b/app/src/main/java/com/music/bitchord/ui/screens/ListenTogetherScreen.kt
+@@ -147,6 +147,8 @@ fun ListenTogetherScreen(
+ 
+     val state by ListenTogether.state.collectAsStateWithLifecycle()
+     val customServer by ListenTogether.customServerUrl.collectAsStateWithLifecycle()
++    val canUseServer = signedIn || (customServer.startsWith("https://") &&
++        !customServer.equals(ListenTogether.defaultServer, true))
+     val connectionState by ListenTogether.serverConnectionState.collectAsStateWithLifecycle()
+     val activity by ListenTogether.activity.collectAsStateWithLifecycle()
+ 
+@@ -194,7 +196,9 @@ fun ListenTogetherScreen(
+         state.code?.let { partyCode ->
+             val message = inviteLinkFor(partyCode) +
+                 System.lineSeparator() + System.lineSeparator() +
+-                context.getString(R.string.listen_together_share_text, partyCode)
++                context.getString(R.string.listen_together_share_text, partyCode) +
++                ListenTogether.activePartyServerBase()?.takeUnless { it == ListenTogether.defaultServer }
++                    ?.let { "\nBitChord 1.11.1: sign in and open this link, or set Listen Together → Use your own server to $it and enter $partyCode." }.orEmpty()
+             context.startActivity(
+                 Intent.createChooser(
+                     Intent(Intent.ACTION_SEND).apply {
+@@ -239,7 +243,7 @@ fun ListenTogetherScreen(
+     // the populated code while the sign-in page is open.
+     LaunchedEffect(inviteCode, inviteServer, signedIn) {
+         val code = inviteCode ?: return@LaunchedEffect
+-        if (!signedIn || busy) return@LaunchedEffect
++        if ((!signedIn && inviteServer.isNullOrBlank()) || busy) return@LaunchedEffect
+ 
+         val activeServer = (ListenTogether.activePartyServerBase() ?: ListenTogether.effectiveIdleServerBase()).trim().trimEnd('/')
+         val targetServer = inviteServer?.trim()?.trimEnd('/')
+@@ -309,7 +313,7 @@ fun ListenTogetherScreen(
+                         // Same next step as any other invite: the confirm
+                         // sheet, not an immediate join. This dialog is only
+                         // consent to talk to a different server at all.
+-                        openPartyPreview(toJoin, toSet.ifBlank { null })
++                        openPartyPreview(toJoin, toSet.ifBlank { ListenTogether.defaultServer })
+                         onInviteHandled()
+                     },
+                 ) {
+@@ -357,7 +361,7 @@ fun ListenTogetherScreen(
+                     maxMembers = maxMembers,
+                     onMaxMembersChange = { maxMembers = it.coerceIn(2, 10) },
+                     busy = busy,
+-                    enabled = signedIn && ListenTogether.hasServer,
++                    enabled = canUseServer && ListenTogether.hasServer,
+                     error = failure,
+                     onCreate = {
+                         busy = true
+@@ -383,9 +387,9 @@ fun ListenTogetherScreen(
+                         failure = null
+                     },
+                     busy = busy,
+-                    enabled = signedIn && ListenTogether.hasServer,
++                    enabled = canUseServer && ListenTogether.hasServer,
+                     error = failure,
+-                    onSubmit = { openPartyPreview(codeInput, null) },
++                    onSubmit = { openPartyPreview(codeInput, customServer.takeIf { it.isNotBlank() }) },
+                 )
+ 
+                 is PartySheet.Confirm -> JoinConfirmSheet(
+@@ -471,7 +475,7 @@ fun ListenTogetherScreen(
+         SettingsPageTitle(stringResource(R.string.listen_together))
+ 
+         if (!signedIn) {
+-            SettingsGroup(footer = stringResource(R.string.listen_together_sign_in_footer), topSpacing = 0.dp) {
++            SettingsGroup(footer = "Official BitChord rooms need YouTube Music sign-in. On a Prism server you can use a nickname as a guest. Each phone still needs a playable music source.", topSpacing = 0.dp) {
+                 SettingsRow(
+                     icon = SfIcons.Login,
+                     title = stringResource(R.string.sign_in),
+@@ -484,7 +488,7 @@ fun ListenTogetherScreen(
+         if (!state.inParty) {
+             PartyLanding(
+                 avatarUrl = ListenTogether.myAvatarUrl(),
+-                enabled = signedIn && ListenTogether.hasServer && !busy,
++                enabled = canUseServer && ListenTogether.hasServer && !busy,
+                 // The last attempt's message does not belong on the next one.
+                 onCreate = {
+                     failure = null
+@@ -510,6 +514,7 @@ fun ListenTogetherScreen(
+             // a thing to look back over while a party is running; on the page
+             // that offers to start one it is a list of somebody else's evening,
+             // under a button that has not been pressed yet.
++            if (state.prismChat) PrismRoomChat(state)
+             PartyActivityList(activity)
+         }
+ 
+@@ -1119,3 +1124,44 @@ private fun elapsed(ms: Long): String {
+     val seconds = total % 60
+     return "%d:%02d".format(minutes, seconds)
+ }
++
++@Composable
++private fun PrismRoomChat(state: ListenTogether.State) {
++    var draft by remember(state.code, state.you?.memberId) { mutableStateOf("") }
++    var expanded by remember(state.code) { mutableStateOf(false) }
++    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
++        verticalArrangement = Arrangement.spacedBy(8.dp)) {
++        Text("Room chat", style = MaterialTheme.typography.titleMedium)
++        Text("Live for Prism listeners only. BitChord users can listen and share the queue. Messages disappear when you leave.",
++            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
++        if (state.chat.size > 4) {
++            TextButton(onClick = { expanded = !expanded }) {
++                Text(if (expanded) "Show latest" else "Show all (${state.chat.size})")
++            }
++        }
++        for (line in state.chat.takeLast(if (expanded) 50 else 4)) {
++            Column {
++                Text(line.name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
++                Text(line.text, style = MaterialTheme.typography.bodyMedium)
++            }
++        }
++        val live = state.connection == ListenTogether.Connection.LIVE
++        androidx.compose.material3.OutlinedTextField(
++            value = draft,
++            onValueChange = { draft = it.take(280) },
++            modifier = Modifier.fillMaxWidth(),
++            placeholder = { Text(if (live) "Message the room" else "Reconnecting…") },
++            maxLines = 3,
++            trailingIcon = {
++                TextButton(enabled = live && draft.isNotBlank(), onClick = {
++                    if (ListenTogether.sendChat(draft)) draft = ""
++                }) { Text("Send") }
++            },
++        )
++        Row {
++            for (emoji in listOf("❤️", "🔥", "👏", "🎧")) {
++                TextButton(enabled = live, onClick = { ListenTogether.sendChat(emoji) }) { Text(emoji) }
++            }
++        }
++    }
++}

@@ -1,0 +1,32 @@
+name: Prism rooms
+on:
+  push:
+    branches: [resonance-prism]
+    paths: ['resonance/rooms/**', 'render.yaml', '.github/workflows/prism-rooms.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mixed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare BitChord backend
+        run: |
+          mkdir /tmp/rooms
+          cd /tmp/rooms
+          bash "$GITHUB_WORKSPACE/resonance/rooms/prepare.sh"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.x'
+          cache: false
+      - name: Test unmodified protocol and Prism chat
+        working-directory: /tmp/rooms/backend
+        run: |
+          go test -v -run '^TestMixedRoom$' .
+          go test ./...
+      - name: Build deployment image
+        run: docker build -t prism-rooms resonance/rooms
