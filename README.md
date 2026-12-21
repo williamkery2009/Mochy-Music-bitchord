@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="resonance/art/record.webp" width="100%" alt="Resonance Prism — a glass record catching light along its grooves">
+  <picture>
+    <source media="(prefers-reduced-motion: no-preference)" srcset="resonance/art/record-motion.svg">
+    <img src="resonance/art/record.webp" width="100%" alt="Resonance Prism — a glass record catching light along its grooves">
+  </picture>
 </p>
 
 <p align="center">
