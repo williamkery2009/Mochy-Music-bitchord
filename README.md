@@ -4,11 +4,11 @@
 
 **[William Kery](https://github.com/williamkery2009) · Developer and maintainer · [@williamkery2009](https://github.com/williamkery2009)**
 
-[![Releases](https://img.shields.io/github/v/release/williamkery2009/Mochy-Music-bitchord?color=9346dd&label=Latest%20release&style=flat-square)](https://github.com/williamkery2009/Mochy-Music-bitchord/releases/latest)
-[![Android build and emulator checks](https://github.com/williamkery2009/Mochy-Music-bitchord/actions/workflows/resonance.yml/badge.svg?branch=resonance-prism)](https://github.com/williamkery2009/Mochy-Music-bitchord/actions/workflows/resonance.yml?query=branch%3Aresonance-prism)
+[![Releases](https://img.shields.io/github/v/release/williamkery2009/Resonance-Prism?color=9346dd&label=Latest%20release&style=flat-square)](https://github.com/williamkery2009/Resonance-Prism/releases/latest)
+[![Android build and emulator checks](https://github.com/williamkery2009/Resonance-Prism/actions/workflows/resonance.yml/badge.svg?branch=resonance-prism)](https://github.com/williamkery2009/Resonance-Prism/actions/workflows/resonance.yml?query=branch%3Aresonance-prism)
 [![License](https://img.shields.io/badge/license-GPLv3-22796b?style=flat-square)](LICENSE)
 
-[**Download APK**](https://github.com/williamkery2009/Mochy-Music-bitchord/releases/latest) · [Install a preview](#install-on-android) · [Request a tune](#request-a-personal-tune) · [Audio guide](resonance/README.md) · [Build](#build-from-source)
+[**Download APK**](https://github.com/williamkery2009/Resonance-Prism/releases/latest) · [Install a preview](#install-on-android) · [Request a tune](#request-a-personal-tune) · [Audio guide](resonance/README.md) · [Build](#build-from-source)
 
 </div>
 
@@ -19,17 +19,17 @@ I started this fork on a Redmi 13 5G with a pair of USB-C earphones. I wanted to
 <p align="center">
   <img src="resonance/art/screens.webp" width="100%" alt="Android screenshots showing the welcome screen, Home before the first listen and lossless local playback with a waveform">
   <br>
-  <sub>Captured on the Android emulator during <a href="https://github.com/williamkery2009/Mochy-Music-bitchord/actions/runs/50717659992">build c192ec3</a>. The player is using a local test track.</sub>
+  <sub>Captured on the Android emulator during <a href="https://github.com/williamkery2009/Resonance-Prism/actions/runs/50717659992">build c192ec3</a>. The player is using a local test track.</sub>
 </p>
 
-> **Looking for the source?** [Resonance Prism](https://github.com/williamkery2009/Mochy-Music-bitchord/tree/resonance-prism) lives on the `resonance-prism` branch. The `main` branch contains the original Mochy project. [Read the original guide](https://github.com/williamkery2009/Mochy-Music-bitchord/blob/483fca24dc3ed8040af360103171cd839e2f8eec/README.md).
+> **Looking for the source?** [Resonance Prism](https://github.com/williamkery2009/Resonance-Prism/tree/resonance-prism) lives on the `resonance-prism` branch. The `main` branch contains the original Mochy project. [Read the original guide](https://github.com/williamkery2009/Resonance-Prism/blob/483fca24dc3ed8040af360103171cd839e2f8eec/README.md).
 
 ## Install on Android
 
 | Channel | Where to get it | Which file to open |
 | --- | --- | --- |
-| Published release | [GitHub Releases](https://github.com/williamkery2009/Mochy-Music-bitchord/releases/latest) | Download the APK in **Assets**. Check the release notes for included features. |
-| Development preview | [Resonance workflow on `resonance-prism`](https://github.com/williamkery2009/Mochy-Music-bitchord/actions/workflows/resonance.yml?query=branch%3Aresonance-prism) | Choose the commit you want and check that **release** passed. Sign in to GitHub, download the artifact and extract its ZIP. |
+| Published release | [GitHub Releases](https://github.com/williamkery2009/Resonance-Prism/releases/latest) | Download the APK in **Assets**. Check the release notes for included features. |
+| Development preview | [Resonance workflow on `resonance-prism`](https://github.com/williamkery2009/Resonance-Prism/actions/workflows/resonance.yml?query=branch%3Aresonance-prism) | Choose the commit you want and check that **release** passed. Sign in to GitHub, download the artifact and extract its ZIP. |
 
 For a Redmi 13 5G, choose **Resonance-arm64** and open `Resonance-Prism-arm64-v8a.apk`. If you’re unsure which processor your phone uses, choose **Resonance-universal** and open `Resonance-Prism-universal.apk`.
 
@@ -105,14 +105,14 @@ Play a few tracks from Search, then refresh Home. Prism uses Replay history and 
 
 ## Build from source
 
-[Browse the app patches](https://github.com/williamkery2009/Mochy-Music-bitchord/tree/resonance-prism/resonance) · [Read the build script](https://github.com/williamkery2009/Mochy-Music-bitchord/blob/resonance-prism/resonance/build.sh) · [Inspect emulator checks](https://github.com/williamkery2009/Mochy-Music-bitchord/blob/resonance-prism/.github/workflows/resonance.yml)
+[Browse the app patches](https://github.com/williamkery2009/Resonance-Prism/tree/resonance-prism/resonance) · [Read the build script](https://github.com/williamkery2009/Resonance-Prism/blob/resonance-prism/resonance/build.sh) · [Inspect emulator checks](https://github.com/williamkery2009/Resonance-Prism/blob/resonance-prism/.github/workflows/resonance.yml)
 
 
 The root Gradle project builds a different app. For Prism, use Python 3, JDK 17, Android SDK and NDK, CMake, NASM, readelf and Rust 1.89 or newer with rustup.
 
 ```sh
-git clone --single-branch --branch resonance-prism https://github.com/williamkery2009/Mochy-Music-bitchord.git
-cd Mochy-Music-bitchord
+git clone --single-branch --branch resonance-prism https://github.com/williamkery2009/Resonance-Prism.git
+cd Resonance-Prism
 bash resonance/build.sh
 ```
 
@@ -120,7 +120,7 @@ The script writes APKs to `build/out/`. The Android package is `app.williamkery.
 
 ### Verify a build
 
-[Build c192ec3](https://github.com/williamkery2009/Mochy-Music-bitchord/actions/runs/50717659992) passed all three jobs. On the emulator, playback switched between the two installed players without restarting either process. A synthetic object track also exercised the binaural renderer. These checks don’t measure headphone quality on a physical phone.
+[Build c192ec3](https://github.com/williamkery2009/Resonance-Prism/actions/runs/50717659992) passed all three jobs. On the emulator, playback switched between the two installed players without restarting either process. A synthetic object track also exercised the binaural renderer. These checks don’t measure headphone quality on a physical phone.
 
 
 1. Match the commit at the top of the Actions run to the revision you built. The **release** job verifies APK signatures, package ID and native libraries.
@@ -143,7 +143,7 @@ Resonance Prism is free and open source. See the [repository license](LICENSE) a
 **Additional upstream acknowledgements**<br>
 [ViviMusic](https://github.com/vivizzz007/vivi-music) · [Metrolist](https://github.com/mostafaalagamy/Metrolist) · [SimpMusic](https://github.com/maxrave-dev/SimpMusic) · [ArchiveTune](https://github.com/rukamori/ArchiveTune) · [RiMusic](https://github.com/fast4x/RiMusic) · [LRCLIB](https://lrclib.net/) · [Monochrome Music](https://github.com/monochrome-music/monochrome) · [AutoEq](https://autoeq.app) · [lrc.red](https://lrc.red) · [InnertubeX](https://github.com/metrolistGroup/innertubex) · [Kurl](https://github.com/johnshields/kurl) · [Redomi](https://github.com/acszo/Redomi) · [LyricsPlus](https://github.com/ibratabian17/LyricsPlus) · [Better Lyrics](https://github.com/better-lyrics/api) · [Unison Lyrics](https://github.com/better-lyrics/unison)
 
-[Original documentation and full contributor credits](https://github.com/williamkery2009/Mochy-Music-bitchord/blob/fb7ef0ccde06728b3ec94e0b359268177a84acea/README.md)
+[Original documentation and full contributor credits](https://github.com/williamkery2009/Resonance-Prism/blob/fb7ef0ccde06728b3ec94e0b359268177a84acea/README.md)
 
 <!-- mochy-credit:start · f208ad37 -->
 ## Forking Mochy

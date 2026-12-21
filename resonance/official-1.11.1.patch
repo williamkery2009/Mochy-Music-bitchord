@@ -2224,7 +2224,7 @@ index dee23213..84b9e880 100644
                  }
                  append("\n~YouTube Music & Listen Together Backend")
 +                append("\n")
-+                withLink(LinkAnnotation.Url("https://github.com/williamkery2009/Mochy-Music-bitchord/blob/resonance-prism/resonance/README.md", linkStyles)) {
++                withLink(LinkAnnotation.Url("https://github.com/williamkery2009/Resonance-Prism/blob/resonance-prism/resonance/README.md", linkStyles)) {
 +                    append("Resonance guide · williamkery2009")
 +                }
 +                append("\n")

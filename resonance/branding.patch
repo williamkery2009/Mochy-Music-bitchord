@@ -51,7 +51,7 @@ index f3aae199..368b57f6 100644
       * may answer with the same releases. Either way the newest version wins.
       */
 -    private val RELEASE_REPOS = listOf("TeamBitChord/BitChord", "kushagrasinghx/BitChord")
-+    private val RELEASE_REPOS = listOf("williamkery2009/Mochy-Music-bitchord")
++    private val RELEASE_REPOS = listOf("williamkery2009/Resonance-Prism")
  
      private fun releasesUrl(repo: String) = "https://api.github.com/repos/$repo/releases"
      private fun latestReleaseUrl(repo: String) = "${releasesUrl(repo)}/latest"
@@ -82,7 +82,7 @@ index bcc8ba42..d1420b62 100644
  
      companion object {
 -        const val PROJECT_URL = "https://github.com/kushagrasinghx/BitChord"
-+        const val PROJECT_URL = "https://github.com/williamkery2009/Mochy-Music-bitchord/tree/resonance-prism"
++        const val PROJECT_URL = "https://github.com/williamkery2009/Resonance-Prism/tree/resonance-prism"
  
          const val DEFAULT_BUTTON_1 = "Listen on YouTube Music"
 -        const val DEFAULT_BUTTON_2 = "Visit BitChord"
@@ -458,7 +458,7 @@ index 695fda54..0caacd17 100644
                          textDecoration = TextDecoration.Underline,
                      ),
                  )
-+                withLink(LinkAnnotation.Url("https://github.com/williamkery2009/Mochy-Music-bitchord/tree/resonance-prism", linkStyles)) {
++                withLink(LinkAnnotation.Url("https://github.com/williamkery2009/Resonance-Prism/tree/resonance-prism", linkStyles)) {
 +                    append("William Kery")
 +                }
 +                append("\n")
@@ -476,7 +476,7 @@ index 695fda54..0caacd17 100644
 @@ -2467,7 +2471,7 @@ fun SettingsScreen(
                  append("\n~YouTube Music & Listen Together Backend")
                  append("\n")
-                 withLink(LinkAnnotation.Url("https://github.com/williamkery2009/Mochy-Music-bitchord/blob/resonance-prism/resonance/README.md", linkStyles)) {
+                 withLink(LinkAnnotation.Url("https://github.com/williamkery2009/Resonance-Prism/blob/resonance-prism/resonance/README.md", linkStyles)) {
 -                    append("Resonance guide · williamkery2009")
 +                    append("Resonance Prism guide · williamkery2009")
                  }
