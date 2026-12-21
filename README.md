@@ -19,6 +19,17 @@ Prism is my fork of [Mochy Music](https://github.com/realidkroo/Mochy-Music) by 
 
 ## In the player
 
+<p align="center">
+  <a href="resonance/art/screenshots/welcome.png"><img src="resonance/art/screenshots/welcome.png" width="31%" alt="Welcome to Resonance Prism on a blue and teal gradient"></a>
+  <a href="resonance/art/screenshots/home.png"><img src="resonance/art/screenshots/home.png" width="31%" alt="Home before the first play, with Focus and Love mood cards"></a>
+  <a href="resonance/art/screenshots/now-playing.png"><img src="resonance/art/screenshots/now-playing.png" width="31%" alt="Now Playing with a lossless test track and its waveform"></a>
+</p>
+
+<p align="center">
+  <sub>Welcome &nbsp; · &nbsp; Home &nbsp; · &nbsp; Now Playing</sub><br>
+  <sub>Also captured on the <a href="https://github.com/williamkery2009/Resonance-Prism/actions/runs/50776497469">Android emulator</a> &nbsp; · &nbsp; <a href="resonance/art/screenshots/sign-in.png">YouTube sign-in</a> &nbsp; · &nbsp; <a href="resonance/art/screenshots/best-part.png">Best Part</a></sub>
+</p>
+
 **Home** learns from recent plays and the songs you replay. To try it, play a few tracks from Search and refresh Home.
 
 **The queue** stays in place when you switch sources with Force Play. Turn on AutoMix to blend one track into the next.
@@ -26,15 +37,6 @@ Prism is my fork of [Mochy Music](https://github.com/realidkroo/Mochy-Music) by 
 **Listen Together** lets friends on Prism and BitChord share a queue. Sign in with YouTube Music, create a party and share the six-character code. [Room chat](resonance/rooms/README.md) opens automatically for Prism listeners in the preview.
 
 **Personal tunes** are seven EQ settings you can share in a single line. In the preview, open **Settings → Request a tune** and tell me what you hear. I’ll send back a code you can try and undo.
-
-<details>
-<summary><strong>See the app</strong></summary>
-
-<img src="resonance/art/screens.webp" width="100%" alt="Prism on Android. Welcome, Home before the first play, and Now Playing with a local track.">
-
-<sub>Android emulator · <a href="https://github.com/williamkery2009/Resonance-Prism/actions/runs/50717659992">Build c192ec3</a></sub>
-
-</details>
 
 <details>
 <summary><strong>Install a preview</strong></summary>
