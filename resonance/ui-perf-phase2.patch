@@ -1,0 +1,119 @@
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -586,3 +586,11 @@
+         variant.sources.assets?.addGeneratedSourceDirectory(bundle, BundleWearApk::outputDir)
+     }
+ }
++
++// Opt-in Compose compiler metrics and stability reports: pass -PcomposeMetrics=true
++if (providers.gradleProperty("composeMetrics").orNull == "true") {
++    composeCompiler {
++        reportsDestination = layout.buildDirectory.dir("compose-metrics")
++        metricsDestination = layout.buildDirectory.dir("compose-metrics")
++    }
++}
+--- a/sharedUi/build.gradle.kts
++++ b/sharedUi/build.gradle.kts
+@@ -115,3 +115,11 @@
+     packageOfResClass = "com.music.bitchord.sharedui.resources"
+     generateResClass = always
+ }
++
++// Opt-in Compose compiler metrics and stability reports: pass -PcomposeMetrics=true
++if (providers.gradleProperty("composeMetrics").orNull == "true") {
++    composeCompiler {
++        reportsDestination = layout.buildDirectory.dir("compose-metrics")
++        metricsDestination = layout.buildDirectory.dir("compose-metrics")
++    }
++}
+--- a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/HomeScreen.kt
++++ b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/HomeScreen.kt
+@@ -37,6 +37,7 @@
+ import androidx.compose.ui.platform.LocalHapticFeedback
+ import com.music.bitchord.ui.haptics.HapticsSettings
+ import com.music.bitchord.ui.components.ShelfRow
++import com.music.bitchord.ui.components.ReportContentReady
+ import androidx.compose.foundation.lazy.items
+ import androidx.compose.foundation.shape.CircleShape
+ import androidx.compose.foundation.shape.RoundedCornerShape
+@@ -188,6 +189,9 @@
+      */
+     homeLayout: HomeLayout = HomeLayout.Default,
+ ) {
++    // Report TTFD once meaningful interactive content (or an actionable error) is ready.
++    ReportContentReady(ready = state is UiState.Success || state is UiState.Error)
++
+     // YouTube's Listen again drawn as Speed dial, a grid at the head of Home
+     // (see [SpeedDialShelf]); off leaves the shelf as the feed's other rows are.
+     val speedDialOn by SpeedDialSetting.enabled.collectAsState()
+diff --git a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/components/StableKeys.kt b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/components/StableKeys.kt
+new file mode 100644
+--- /dev/null
++++ b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/components/StableKeys.kt
+@@ -0,0 +1,25 @@
++package com.music.bitchord.ui.components
++
++/**
++ * Produces collision-free Compose LazyList keys that stay stable when items are
++ * inserted, removed, or reordered ahead of them.
++ *
++ * The first occurrence of an identity keeps its bare key (e.g. `"videoId"`).
++ * Duplicate occurrences in the same list receive a deterministic occurrence
++ * suffix (e.g. `"videoId#1"`, `"videoId#2"`) instead of a list-index suffix,
++ * so reordering other items never invalidates unrelated composition slots.
++ */
++fun <T> stableUniqueKeys(
++    items: List<T>,
++    identity: (T) -> String,
++): List<String> {
++    val seen = HashMap<String, Int>(items.size)
++    return ArrayList<String>(items.size).apply {
++        for (item in items) {
++            val base = identity(item)
++            val count = seen.getOrPut(base) { 0 }
++            seen[base] = count + 1
++            add(if (count == 0) base else "$base#$count")
++        }
++    }
++}
+diff --git a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/components/ReportContentReady.kt b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/components/ReportContentReady.kt
+new file mode 100644
+--- /dev/null
++++ b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/components/ReportContentReady.kt
+@@ -0,0 +1,11 @@
++package com.music.bitchord.ui.components
++
++import androidx.compose.runtime.Composable
++
++/**
++ * Signals to the host platform that meaningful interactive content is ready.
++ * On Android this delegates to `ReportDrawnWhen` (`reportFullyDrawn()`) without
++ * needing to modify `MainActivity`.
++ */
++@Composable
++expect fun ReportContentReady(ready: Boolean)
+diff --git a/sharedUi/src/androidMain/kotlin/com/music/bitchord/ui/components/ReportContentReady.android.kt b/sharedUi/src/androidMain/kotlin/com/music/bitchord/ui/components/ReportContentReady.android.kt
+new file mode 100644
+--- /dev/null
++++ b/sharedUi/src/androidMain/kotlin/com/music/bitchord/ui/components/ReportContentReady.android.kt
+@@ -0,0 +1,9 @@
++package com.music.bitchord.ui.components
++
++import androidx.activity.compose.ReportDrawnWhen
++import androidx.compose.runtime.Composable
++
++@Composable
++actual fun ReportContentReady(ready: Boolean) {
++    ReportDrawnWhen { ready }
++}
+diff --git a/sharedUi/src/jvmMain/kotlin/com/music/bitchord/ui/components/ReportContentReady.jvm.kt b/sharedUi/src/jvmMain/kotlin/com/music/bitchord/ui/components/ReportContentReady.jvm.kt
+new file mode 100644
+--- /dev/null
++++ b/sharedUi/src/jvmMain/kotlin/com/music/bitchord/ui/components/ReportContentReady.jvm.kt
+@@ -0,0 +1,6 @@
++package com.music.bitchord.ui.components
++
++import androidx.compose.runtime.Composable
++
++@Composable
++actual fun ReportContentReady(ready: Boolean) = Unit
