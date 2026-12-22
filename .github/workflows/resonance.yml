@@ -124,9 +124,9 @@ jobs:
           name: coexistence-diagnostics
           path: coexistence-proof/
 
-  publish-prism-091:
+  publish-prism-092:
     needs: [release, phone, coexistence]
-    if: github.event_name == 'push' && github.repository == 'williamkery2009/Resonance-Prism' && github.event.head_commit.message == 'Release Resonance Prism 0.9.1'
+    if: github.event_name == 'push' && github.repository == 'williamkery2009/Resonance-Prism' && github.event.head_commit.message == 'Release Resonance Prism 0.9.2'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -149,22 +149,25 @@ jobs:
           for f in Resonance-Prism-{arm64,universal}.apk; do
             "$tools/apksigner" verify "$f"
             "$tools/aapt" dump badging "$f" > info
-            grep -F "package: name='app.williamkery.resonance.prism' versionCode='48' versionName='0.9.1-prism'" info
+            grep -F "package: name='app.williamkery.resonance.prism' versionCode='49' versionName='0.9.2-prism'" info
           done
           sha256sum Resonance-Prism-{arm64,universal}.apk | tee SHA256SUMS.txt
           cat > notes.md <<'NOTES'
           **By [William Kery](https://github.com/williamkery2009)**
 
-          Now Playing shares a small cover image between the background and color palette. Rapid skips can cancel an artwork request without starting duplicate retries.
-
-          Home and artist pages reuse grouped tracks. Search, History and Lyrics give Android more information about which rows it can reuse while scrolling.
+          ### What changed
+          - Prism checks GitHub for newer stable releases on launch, with a 12-hour interval after a successful check. It selects the ARM64 or universal APK for your device.
+          - Before offering installation, Prism checks the download size, SHA-256 checksum, package name, version and signing certificate.
+          - The optional frame meter pauses in the background. Prism releases cached artwork under memory pressure.
 
           ### Install
           Choose **arm64** for most recent Android phones or **universal** if unsure.
 
-          **Back up first** in Settings → Backup and Restore → Export data. Save the backup outside Prism. This build uses a temporary signing key, so Android may require uninstalling the previous build. Downloaded music is excluded from backups.
+          **Back up first** in Settings → Backup and Restore → Export data. Save the backup outside Prism. This build uses a temporary signing key. If you use 0.9.1, export your data before uninstalling Prism, install 0.9.2, then restore your backup. Downloaded music is excluded and must be downloaded again.
+
+          Future APKs signed with a different key cannot install in place. Prism will reject those updates. Use the [Releases page](https://github.com/williamkery2009/Resonance-Prism/releases) for manual downloads.
 
           Based on [Mochy Music](https://github.com/realidkroo/Mochy-Music) by realidkroo and [BitChord](https://github.com/kushagrasinghx/BitChord) by Kushagra Singh.
           NOTES
-          gh release create prism-v0.9.1 --target "$GITHUB_SHA" --latest --title "Resonance Prism 0.9.1 · Artwork and scrolling" --notes-file notes.md Resonance-Prism-{arm64,universal}.apk SHA256SUMS.txt
-          gh release view prism-v0.9.1 --json url,assets,isDraft --jq '{url,isDraft,assets:[.assets[]|{name,size,digest}]}'
+          gh release create prism-v0.9.2 --target "$GITHUB_SHA" --latest --title "Resonance Prism 0.9.2 · Update checks and memory use" --notes-file notes.md Resonance-Prism-{arm64,universal}.apk SHA256SUMS.txt
+          gh release view prism-v0.9.2 --json url,assets,isDraft --jq '{url,isDraft,assets:[.assets[]|{name,size,digest}]}'
