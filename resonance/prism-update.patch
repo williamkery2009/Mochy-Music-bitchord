@@ -1,0 +1,251 @@
+diff --git a/app/src/main/java/com/music/bitchord/BitChordApplication.kt b/app/src/main/java/com/music/bitchord/BitChordApplication.kt
+index 0d67f30..ee8c052 100644
+--- a/app/src/main/java/com/music/bitchord/BitChordApplication.kt
++++ b/app/src/main/java/com/music/bitchord/BitChordApplication.kt
+@@ -64,6 +64,13 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
+     override val workManagerConfiguration: Configuration
+         get() = Configuration.Builder().build()
+ 
++    override fun onTrimMemory(level: Int) {
++        super.onTrimMemory(level)
++        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
++            level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
++        ) com.music.bitchord.ui.player.trimPrismArtwork()
++    }
++
+     @OptIn(UnstableApi::class)
+     @kotlin.OptIn(ExperimentalComposeUiApi::class)
+     override fun onCreate() {
+diff --git a/app/src/main/java/com/music/bitchord/ResonanceMeter.kt b/app/src/main/java/com/music/bitchord/ResonanceMeter.kt
+index 8d53447..d8baf88 100644
+--- a/app/src/main/java/com/music/bitchord/ResonanceMeter.kt
++++ b/app/src/main/java/com/music/bitchord/ResonanceMeter.kt
+@@ -20,7 +20,7 @@ import com.music.bitchord.data.settings.AppSettings
+ @Composable
+ internal fun ResonanceMeter(window: Window, modifier: Modifier) {
+     val enabled by AppSettings.frameMeter.collectAsStateWithLifecycle()
+-    if (!enabled) return
++    if (!enabled || !com.music.bitchord.ui.rememberIsForeground()) return
+     var readout by remember(window) { mutableStateOf("Measuring…") }
+     DisposableEffect(window) {
+         val thread = HandlerThread("Resonance metrics").apply { start() }
+diff --git a/app/src/main/java/com/music/bitchord/data/AppUpdateChecker.kt b/app/src/main/java/com/music/bitchord/data/AppUpdateChecker.kt
+index d4cc94e..5f5980f 100644
+--- a/app/src/main/java/com/music/bitchord/data/AppUpdateChecker.kt
++++ b/app/src/main/java/com/music/bitchord/data/AppUpdateChecker.kt
+@@ -78,13 +78,6 @@ object AppUpdateChecker {
+     @Volatile
+     private var activeCall: Call? = null
+ 
+-    /**
+-     * Where releases are published. The repo is moving to the TeamBitChord
+-     * organization, from v1.12 on; until the move, the new repo doesn't exist
+-     * and answers 404, and the old one still has the releases. GitHub sends a
+-     * transferred repo's old address on to its new one, so after the move both
+-     * may answer with the same releases. Either way the newest version wins.
+-     */
+     private val RELEASE_REPOS = listOf("williamkery2009/Resonance-Prism")
+ 
+     private fun releasesUrl(repo: String) = "https://api.github.com/repos/$repo/releases"
+@@ -120,18 +113,23 @@ object AppUpdateChecker {
+         val asset: UpdateAsset?,
+     )
+ 
+-    suspend fun check() = withContext(Dispatchers.IO) {
+-        if (BuildConfig.APPLICATION_ID.startsWith("app.williamkery.")) return@withContext
++    suspend fun check(context: Context) = withContext(Dispatchers.IO) {
++        if (BuildConfig.APPLICATION_ID != "app.williamkery.resonance.prism" || BuildConfig.DEBUG) return@withContext
++        val prefs = context.getSharedPreferences("prism_updates", Context.MODE_PRIVATE)
++        val now = System.currentTimeMillis()
++        val key = "checked_" + BuildConfig.VERSION_CODE
++        if (!PrismRelease.due(now, prefs.getLong(key, 0L))) return@withContext
+         runCatching {
+             val prefix = BuildConfig.UPDATE_APK_PREFIX
+             val abis = Build.SUPPORTED_ABIS.toList()
+             val isTv = prefix == TV_APK_PREFIX
+             val candidate = newest(RELEASE_REPOS.map { repo -> candidateFrom(repo, isTv, abis, prefix) })
+                 ?: return@runCatching
++            prefs.edit().putLong(key, now).apply()
+             val release = candidate.release
+             val url = release["html_url"]?.jsonPrimitive?.contentOrNull ?: return@runCatching
+             val asset = candidate.asset
+-            if (isNewer(candidate.version, BuildConfig.VERSION_NAME)) {
++            if (isNewer(candidate.version, BuildConfig.VERSION_NAME.removeSuffix("-prism"))) {
+                 _available.value = UpdateInfo(
+                     version = candidate.version,
+                     releaseUrl = url,
+@@ -163,7 +161,10 @@ object AppUpdateChecker {
+             } else {
+                 val release = parsed as? JsonObject ?: return@runCatching null
+                 val tag = release["tag_name"]?.jsonPrimitive?.contentOrNull ?: return@runCatching null
+-                Candidate(release, tag.removePrefix("v"), selectUpdateApk(release, abis, prefix))
++                val version = PrismRelease.version(tag) ?: return@runCatching null
++                if (release["html_url"]?.jsonPrimitive?.contentOrNull != "${PrismRelease.base}/tag/$tag") return@runCatching null
++                val apk = selectUpdateApk(release, abis, prefix) ?: return@runCatching null
++                Candidate(release, version, apk)
+             }
+         }.getOrNull()
+ 
+@@ -273,6 +274,14 @@ object AppUpdateChecker {
+             }
+             .orEmpty()
+ 
++        if (prefix == "Resonance-Prism-") {
++            val tag = release["tag_name"]?.jsonPrimitive?.contentOrNull ?: return null
++            return PrismRelease.names(supportedAbis).firstNotNullOfOrNull { name ->
++                apks.firstOrNull {
++                    it.name == name && PrismRelease.valid(tag, name, it.url, it.sha256, it.size)
++                }
++            }
++        }
+         supportedAbis.forEach { abi ->
+             apks.firstOrNull { it.name.substringBeforeLast('.').endsWith("_$abi", ignoreCase = true) }
+                 ?.let { return it }
+@@ -342,6 +351,11 @@ object AppUpdateChecker {
+                 // doesn't take, the next pass finds the partial already
+                 // complete (416) and tries the move again.
+                 if (!partial.renameTo(target)) throw IOException("Couldn't save the downloaded update")
++                if (!matchesInstalledApp(context, target)) {
++                    target.delete()
++                    _download.value = DownloadState.Failed("Update package, version or signing key does not match this installation.")
++                    return@withContext
++                }
+                 _download.value = DownloadState.Ready(target)
+                 return@withContext
+             } catch (e: CancellationException) {
+@@ -370,7 +384,24 @@ object AppUpdateChecker {
+         }
+     }
+ 
+-    /** Answers that usually go away on their own, so are worth another attempt. */
++    // Verify off the main thread before offering Install. Android checks again at install time.
++    @Suppress("DEPRECATION")
++    private fun matchesInstalledApp(context: Context, file: File): Boolean = runCatching {
++        val pm = context.packageManager
++        val flags = if (Build.VERSION.SDK_INT >= 28) android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
++            else android.content.pm.PackageManager.GET_SIGNATURES
++        val installed = pm.getPackageInfo(context.packageName, flags)
++        val apk = pm.getPackageArchiveInfo(file.absolutePath, flags) ?: return@runCatching false
++        if (apk.packageName != context.packageName) return@runCatching false
++        fun signers(info: android.content.pm.PackageInfo) =
++            if (Build.VERSION.SDK_INT >= 28) info.signingInfo?.apkContentsSigners?.toSet().orEmpty()
++            else info.signatures?.toSet().orEmpty()
++        val expected = signers(installed)
++        val newer = if (Build.VERSION.SDK_INT >= 28) apk.longVersionCode > installed.longVersionCode
++            else apk.versionCode > installed.versionCode
++        newer && expected.isNotEmpty() && signers(apk) == expected
++    }.getOrDefault(false)
++
+     private fun isTransient(code: Int) =
+         code == 408 || code == 425 || code == 429 || code >= 500
+ 
+diff --git a/app/src/main/java/com/music/bitchord/data/PrismRelease.kt b/app/src/main/java/com/music/bitchord/data/PrismRelease.kt
+new file mode 100644
+index 0000000..01f316f
+--- /dev/null
++++ b/app/src/main/java/com/music/bitchord/data/PrismRelease.kt
+@@ -0,0 +1,18 @@
++package com.music.bitchord.data
++
++internal object PrismRelease {
++    const val base = "https://github.com/williamkery2009/Resonance-Prism/releases"
++    private val stable = Regex("""prism-v([0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6})""")
++    private val digest = Regex("[a-f0-9]{64}")
++
++    fun due(now: Long, last: Long) = last <= 0 || last > now || now - last >= 12 * 60 * 60 * 1000L
++    fun version(tag: String) = stable.matchEntire(tag)?.groupValues?.get(1)
++    fun names(abis: List<String>) = buildList {
++        if ("arm64-v8a" in abis) add("Resonance-Prism-arm64.apk")
++        add("Resonance-Prism-universal.apk")
++    }
++
++    fun valid(tag: String, name: String, url: String, sha: String?, bytes: Long?) =
++        version(tag) != null && url == "$base/download/$tag/$name" &&
++            sha != null && digest.matches(sha) && bytes != null && bytes > 0
++}
+diff --git a/app/src/main/java/com/music/bitchord/ui/MainViewModel.kt b/app/src/main/java/com/music/bitchord/ui/MainViewModel.kt
+index f67c3f6..9d0232a 100644
+--- a/app/src/main/java/com/music/bitchord/ui/MainViewModel.kt
++++ b/app/src/main/java/com/music/bitchord/ui/MainViewModel.kt
+@@ -1679,7 +1679,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
+             // A leftover APK only means "Install Now" for the session that
+             // downloaded it — see AppUpdateChecker.clearCache.
+             AppUpdateChecker.clearCache(getApplication())
+-            AppUpdateChecker.check()
++            AppUpdateChecker.check(getApplication())
+         }
+     }
+ 
+diff --git a/app/src/test/java/com/music/bitchord/PrismReleaseTest.kt b/app/src/test/java/com/music/bitchord/PrismReleaseTest.kt
+new file mode 100644
+index 0000000..baec655
+--- /dev/null
++++ b/app/src/test/java/com/music/bitchord/PrismReleaseTest.kt
+@@ -0,0 +1,36 @@
++package com.music.bitchord
++
++import com.music.bitchord.data.PrismRelease as P
++import org.junit.Assert.*
++import org.junit.Test
++
++class PrismReleaseTest {
++    @Test fun tags() {
++        assertEquals("0.10.2", P.version("prism-v0.10.2"))
++        listOf("v0.9.3", "prism-v1.2.3-beta", "prism-v1.2.3/../").forEach { assertNull(P.version(it)) }
++    }
++
++    @Test fun architectures() {
++        assertEquals(listOf("Resonance-Prism-arm64.apk", "Resonance-Prism-universal.apk"), P.names(listOf("arm64-v8a")))
++        assertEquals(listOf("Resonance-Prism-universal.apk"), P.names(listOf("armeabi-v7a")))
++    }
++
++    @Test fun requireReleaseAndChecksum() {
++        val tag = "prism-v0.9.3"
++        val name = P.names(emptyList()).single()
++        val url = "${P.base}/download/$tag/$name"
++        val sha = "a".repeat(64)
++        assertTrue(P.valid(tag, name, url, sha, 100))
++        assertFalse(P.valid(tag, name, url + ".tmp", sha, 100))
++        assertFalse(P.valid(tag, name, url, null, 100))
++        assertFalse(P.valid(tag, name, url, "z".repeat(64), 100))
++        assertFalse(P.valid(tag, name, url, sha, 0))
++    }
++
++    @Test fun cooldown() {
++        assertTrue(P.due(1, 0))
++        assertFalse(P.due(2, 1))
++        assertTrue(P.due(43_200_001, 1))
++        assertTrue(P.due(1, 2))
++    }
++}
+diff --git a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/ArtworkMeshBackdrop.kt b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/ArtworkMeshBackdrop.kt
+index c058e02..6d2fb13 100644
+--- a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/ArtworkMeshBackdrop.kt
++++ b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/ArtworkMeshBackdrop.kt
+@@ -134,6 +134,13 @@ internal fun rememberFullArtworkBlurImage(
+ // Main-owned, bounded to four thumbnails. Serialize only equal requests.
+ private val thumbnails = SingleFlightCache<String, ImageBitmap>(4)
+ 
++// Main thread only. Active compositions keep their own references.
++fun trimPrismArtwork() {
++    thumbnails.clearValues()
++    fullBlurCache.clear()
++    meshCache.clear()
++}
++
+ /** The 128px still of [url] that the mesh, the blur and the artwork palette all read. */
+ internal suspend fun ambientPixels(context: PlatformContext, url: String, artPx: Int): ImageBitmap? {
+     val key = url.artworkAt(artPx) ?: return null
+diff --git a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/SingleFlightCache.kt b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/SingleFlightCache.kt
+index 1644abc..b7aeb96 100644
+--- a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/SingleFlightCache.kt
++++ b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/SingleFlightCache.kt
+@@ -21,6 +21,8 @@ internal class SingleFlightCache<K : Any, V : Any>(private val capacity: Int) {
+ 
+     private val pending = mutableMapOf<K, Flight>()
+ 
++    fun clearValues() = values.clear()
++
+     suspend fun get(key: K, load: suspend () -> V?): V? {
+         values[key]?.let { return it }
+         val flight = pending.getOrPut(key) { Flight() }
