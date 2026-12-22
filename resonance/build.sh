@@ -19,6 +19,7 @@ git apply "$base/resonance/theta.patch"
 git apply "$base/resonance/tunes.patch"
 git apply "$base/resonance/branding.patch"
 git apply "$base/resonance/rooms/android.patch"
+git apply "$base/resonance/ui-perf.patch"
 python3 "$base/resonance/brand.py"
 bash "$base/resonance/objects/build.sh"
 cp "$base/resonance/spatial/"{headphones.cpp,kemar.h} app/src/main/cpp/

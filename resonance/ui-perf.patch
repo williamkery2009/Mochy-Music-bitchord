@@ -1,0 +1,160 @@
+--- a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/HomeScreen.kt
++++ b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/HomeScreen.kt
+@@ -38,6 +38,7 @@
+ import com.music.bitchord.ui.haptics.HapticsSettings
+ import com.music.bitchord.ui.components.ShelfRow
+ import androidx.compose.foundation.lazy.items
++import androidx.compose.foundation.lazy.itemsIndexed
+ import androidx.compose.foundation.shape.CircleShape
+ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material3.ExperimentalMaterial3Api
+@@ -344,7 +345,11 @@
+         contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+         horizontalArrangement = Arrangement.spacedBy(CHIP_SPACING),
+     ) {
+-        items(chips) { chip ->
++        itemsIndexed(
++            items = chips,
++            key = { index, chip -> "${chip.params.ifEmpty { chip.title }}:$index" },
++            contentType = { _, _ -> "home-chip" },
++        ) { _, chip ->
+             HomeChipItem(
+                 title = chip.title,
+                 selected = chip == selected,
+@@ -521,13 +526,18 @@
+     Column(Modifier.padding(bottom = 26.dp)) {
+         RecentSectionHeader(title = localizeShelfTitle(shelf.title), subtitle = localizeShelfSubtitle(shelf.subtitle))
+         val isCurrentItem = shelf.items.playingItemMatcher(currentSong)
++        val columns = remember(shelf.items) { shelf.items.chunked(RECENT_TRACKS_PER_COLUMN) }
+         BoxWithConstraints {
+             val columnWidth = trackColumnWidth(maxWidth)
+             ShelfRow(
+                 contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+                 horizontalArrangement = Arrangement.spacedBy(12.dp),
+             ) {
+-                items(shelf.items.chunked(RECENT_TRACKS_PER_COLUMN)) { column ->
++                itemsIndexed(
++                    items = columns,
++                    key = { index, col -> "${col.firstOrNull()?.let { it.videoId ?: it.browseId ?: it.title } ?: "empty"}:$index" },
++                    contentType = { _, _ -> "recent-track-column" },
++                ) { _, column ->
+                     Column(Modifier.width(columnWidth)) {
+                         column.forEach { item ->
+                             RecentTrackRow(
+@@ -993,7 +1003,11 @@
+             horizontalArrangement = Arrangement.spacedBy(14.dp),
+         ) {
+             leadingCard?.let { card -> item(key = "leading") { card() } }
+-            items(shelf.items) { item ->
++            itemsIndexed(
++                items = shelf.items,
++                key = { index, item -> "${item.videoId ?: item.browseId ?: item.title}:$index" },
++                contentType = { _, _ -> if (shelf.layout == ShelfLayout.VIDEO) "video-card" else "shelf-card" },
++            ) { _, item ->
+                 if (shelf.layout == ShelfLayout.VIDEO) {
+                     VideoShelfCard(
+                         item = item,
+--- a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/SpeedDialShelf.kt
++++ b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/SpeedDialShelf.kt
+@@ -14,6 +14,7 @@
+ import androidx.compose.foundation.lazy.LazyListScope
+ import androidx.compose.foundation.lazy.LazyRow
+ import androidx.compose.foundation.lazy.items
++import androidx.compose.foundation.lazy.itemsIndexed
+ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.Text
+@@ -129,7 +130,11 @@
+                 contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+                 horizontalArrangement = Arrangement.spacedBy(SPEED_DIAL_GAP),
+             ) {
+-                items(columns, contentType = { "speed-dial-column" }) { column ->
++                itemsIndexed(
++                    items = columns,
++                    key = { index, col -> "${col.firstOrNull()?.let { it.videoId ?: it.browseId ?: it.title } ?: "empty"}:$index" },
++                    contentType = { _, _ -> "speed-dial-column" },
++                ) { _, column ->
+                     Column(verticalArrangement = Arrangement.spacedBy(SPEED_DIAL_GAP)) {
+                         column.forEach { item ->
+                             SpeedDialTile(
+--- a/app/src/main/java/com/music/bitchord/ui/screens/DetailScreen.kt
++++ b/app/src/main/java/com/music/bitchord/ui/screens/DetailScreen.kt
+@@ -745,13 +745,18 @@
+                         BoxWithConstraints {
+                             val columnWidth = trackColumnWidth(maxWidth)
+                             val topSongsState = rememberLazyListState()
++                            val topColumns = remember(top) { top.chunked(SONGS_PER_COLUMN) }
+                             LazyRow(
+                                 state = topSongsState,
+                                 contentPadding = PaddingValues(horizontal = ARTIST_CONTENT_GUTTER),
+                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                 flingBehavior = rememberSnapFlingBehavior(lazyListState = topSongsState),
+                             ) {
+-                                items(top.chunked(SONGS_PER_COLUMN)) { column ->
++                                itemsIndexed(
++                                    items = topColumns,
++                                    key = { index, col -> "${col.firstOrNull()?.videoId ?: "empty"}:$index" },
++                                    contentType = { _, _ -> "top-song-column" },
++                                ) { _, column ->
+                                     Column(Modifier.width(columnWidth)) {
+                                         column.forEach { song ->
+                                             CompactSongRow(
+@@ -853,7 +858,11 @@
+             }
+ 
+             // Albums / Singles & EPs carousels (artist pages).
+-            items(page.sections) { shelf ->
++            itemsIndexed(
++                items = page.sections,
++                key = { index, shelf -> "${shelf.title}:$index" },
++                contentType = { _, _ -> "artist-shelf" },
++            ) { _, shelf ->
+                 val canShowAll = shelf.items.size > ARTIST_ROW_MAX_ITEMS
+                 val displayItems = remember(shelf.items) {
+                     if (canShowAll) shelf.items.take(ARTIST_ROW_MAX_ITEMS) else shelf.items
+@@ -872,7 +881,11 @@
+                         horizontalArrangement = Arrangement.spacedBy(14.dp),
+                         flingBehavior = rememberSnapFlingBehavior(lazyListState = carouselState),
+                     ) {
+-                        items(displayItems) { item ->
++                        itemsIndexed(
++                            items = displayItems,
++                            key = { index, item -> "${item.videoId ?: item.browseId ?: item.title}:$index" },
++                            contentType = { _, item -> if (item.isVideo) "video-section-card" else "section-card" },
++                        ) { _, item ->
+                             SectionCard(
+                                 item = item,
+                                 palette = palette,
+--- a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/SearchScreen.kt
++++ b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/SearchScreen.kt
+@@ -371,6 +371,7 @@
+                                     is SearchResult.Browse -> "browse_${row.item.browseId}_$index"
+                                 }
+                             },
++                            contentType = { _, row -> row::class },
+                         ) { index, row ->
+                             when (row) {
+                                 is SearchResult.TopTrack -> Unit
+--- a/app/src/main/java/com/music/bitchord/ui/screens/HistoryScreen.kt
++++ b/app/src/main/java/com/music/bitchord/ui/screens/HistoryScreen.kt
+@@ -97,4 +97,5 @@
+ ) = items(
+     count = songs.size,
+     key = { "${songs[it].videoId}:$it" },
++    contentType = { "history-song" },
+ ) { index -> row(index, songs[index]) }
+--- a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/PlayerLyrics.kt
++++ b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/PlayerLyrics.kt
+@@ -2103,7 +2103,11 @@
+         ),
+         verticalArrangement = Arrangement.spacedBy(0.dp),
+     ) {
+-        itemsIndexed(lines) { index, line ->
++        itemsIndexed(
++            items = lines,
++            key = { index, line -> "${line.timeMs}:$index" },
++            contentType = { _, line -> if (!isSynced && isGeniusSectionHeader(line.text)) "section-header" else "lyric-line" },
++        ) { index, line ->
+             if (!isSynced && isGeniusSectionHeader(line.text)) {
+                 val sectionTitle = line.text.removePrefix("[").removeSuffix("]").trim()
+                 Column(
