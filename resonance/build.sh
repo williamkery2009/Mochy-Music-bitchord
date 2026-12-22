@@ -17,8 +17,12 @@ git apply "$base/resonance/connect-isolation.patch"
 git apply "$base/resonance/voicing.patch"
 git apply "$base/resonance/theta.patch"
 git apply "$base/resonance/tunes.patch"
+git apply "$base/resonance/claude-rendering.patch"
 git apply "$base/resonance/branding.patch"
 git apply "$base/resonance/rooms/android.patch"
+git apply "$base/resonance/ui-perf.patch"
+git apply "$base/resonance/ui-perf-phase2.patch"
+sed -i 's/versionName = "0.9.0-prism"/versionName = "0.9.1-prism"/; s/versionCode = rootProject.extra\["bitchordVersionCode"\] as Int/versionCode = 48/' app/build.gradle.kts
 python3 "$base/resonance/brand.py"
 bash "$base/resonance/objects/build.sh"
 cp "$base/resonance/spatial/"{headphones.cpp,kemar.h} app/src/main/cpp/

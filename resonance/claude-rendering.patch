@@ -1,0 +1,220 @@
+diff --git a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/ArtworkMeshBackdrop.kt b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/ArtworkMeshBackdrop.kt
+index b2b75ba..c058e02 100644
+--- a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/ArtworkMeshBackdrop.kt
++++ b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/ArtworkMeshBackdrop.kt
+@@ -55,8 +55,6 @@ import com.music.bitchord.data.model.artworkAt
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.coroutineScope
+ import kotlinx.coroutines.delay
+-import kotlinx.coroutines.sync.Mutex
+-import kotlinx.coroutines.sync.withLock
+ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.withContext
+ import kotlin.math.floor
+@@ -134,24 +132,15 @@ internal fun rememberFullArtworkBlurImage(
+ }
+ 
+ // Main-owned, bounded to four thumbnails. Serialize only equal requests.
+-private val thumbnails = object : LinkedHashMap<String, ImageBitmap>(4, .75f, true) {
+-    override fun removeEldestEntry(eldest: Map.Entry<String, ImageBitmap>) = size > 4
+-}
+-private val pendingArt = mutableMapOf<String, Mutex>()
++private val thumbnails = SingleFlightCache<String, ImageBitmap>(4)
+ 
+-private suspend fun ambientPixels(context: PlatformContext, url: String, artPx: Int): ImageBitmap? {
++/** The 128px still of [url] that the mesh, the blur and the artwork palette all read. */
++internal suspend fun ambientPixels(context: PlatformContext, url: String, artPx: Int): ImageBitmap? {
+     val key = url.artworkAt(artPx) ?: return null
+-    thumbnails[key]?.let { return it }
+-    val lock = pendingArt.getOrPut(key) { Mutex() }
+-    return lock.withLock {
+-        try {
+-            thumbnails[key]?.let { return@withLock it }
+-            val request = artworkPixelsRequest(context, url, artPx, FULL_BLUR_SOURCE_PX)
+-            val result = SingletonImageLoader.get(context).execute(request)
+-            (result as? SuccessResult)?.image?.toImageBitmap()?.also { thumbnails[key] = it }
+-        } finally {
+-            if (pendingArt[key] === lock) pendingArt.remove(key)
+-        }
++    return thumbnails.get(key) {
++        val request = artworkPixelsRequest(context, url, artPx, FULL_BLUR_SOURCE_PX)
++        val result = SingletonImageLoader.get(context).execute(request)
++        (result as? SuccessResult)?.image?.toImageBitmap()
+     }
+ }
+ 
+diff --git a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/SingleFlightCache.kt b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/SingleFlightCache.kt
+new file mode 100644
+index 0000000..1644abc
+--- /dev/null
++++ b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/SingleFlightCache.kt
+@@ -0,0 +1,39 @@
++package com.music.bitchord.ui.player
++
++import kotlinx.coroutines.sync.Mutex
++import kotlinx.coroutines.sync.withLock
++
++/**
++ * A small LRU that runs one load at a time per key, so that two callers asking
++ * for the same thing in the same frame share a single result.
++ *
++ * A failed (null) load is not kept, and a cancelled one hands the key on to
++ * whoever is waiting. Not thread-safe: call from one thread (Main).
++ */
++internal class SingleFlightCache<K : Any, V : Any>(private val capacity: Int) {
++    private val values = object : LinkedHashMap<K, V>(capacity, .75f, true) {
++        override fun removeEldestEntry(eldest: Map.Entry<K, V>) = size > capacity
++    }
++    private class Flight {
++        val lock = Mutex()
++        var users = 0
++    }
++
++    private val pending = mutableMapOf<K, Flight>()
++
++    suspend fun get(key: K, load: suspend () -> V?): V? {
++        values[key]?.let { return it }
++        val flight = pending.getOrPut(key) { Flight() }
++        // Keep the same lock while any caller owns it or waits for it.
++        flight.users++
++        try {
++            return flight.lock.withLock {
++                values[key]?.let { return@withLock it }
++                load()?.also { values[key] = it }
++            }
++        } finally {
++            flight.users--
++            if (flight.users == 0) pending.remove(key)
++        }
++    }
++}
+diff --git a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/theme/ArtworkPalette.kt b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/theme/ArtworkPalette.kt
+index b665f84..2824baf 100644
+--- a/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/theme/ArtworkPalette.kt
++++ b/sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/theme/ArtworkPalette.kt
+@@ -16,16 +16,11 @@ import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.graphics.toArgb
+ import androidx.compose.ui.graphics.ImageBitmap
+ import coil3.compose.LocalPlatformContext
++import com.music.bitchord.ui.player.ambientPixels
+ import com.music.bitchord.ui.graphics.ColorUtils
+-import com.music.bitchord.ui.graphics.forPixelAccess
+ import com.music.bitchord.ui.graphics.paletteSwatches
+-import com.music.bitchord.ui.graphics.toImageBitmap
+ import androidx.lifecycle.compose.collectAsStateWithLifecycle
+-import coil3.SingletonImageLoader
+-import coil3.request.ImageRequest
+-import coil3.request.SuccessResult
+ import com.music.bitchord.data.model.CARD_ART_PX
+-import com.music.bitchord.data.model.artworkAt
+ import com.music.bitchord.ui.player.PlayerPlatform
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.withContext
+@@ -159,13 +154,9 @@ private fun rememberArtworkSeed(imageUrl: String?, artPx: Int): Seed? {
+ 
+     LaunchedEffect(imageUrl, artPx) {
+         if (imageUrl == null || seed != null) return@LaunchedEffect
+-        val request = ImageRequest.Builder(context)
+-            .data(imageUrl.artworkAt(artPx))
+-            .size(PALETTE_PX)
+-            .forPixelAccess()
+-            .build()
+-        val result = SingletonImageLoader.get(context).execute(request)
+-        val bitmap = (result as? SuccessResult)?.image?.toImageBitmap() ?: return@LaunchedEffect
++        // The mesh and the blur ask for this exact still in the same frame on a
++        // new cover; share their load instead of decoding it a second time.
++        val bitmap = ambientPixels(context, imageUrl, artPx) ?: return@LaunchedEffect
+         val found = withContext(Dispatchers.Default) { seedOf(bitmap) } ?: return@LaunchedEffect
+         seedCache[imageUrl] = found
+         seed = found
+@@ -188,8 +179,6 @@ private val seedCache = object : LinkedHashMap<String, Seed>(0, 0.75f, true) {
+ /** Deep enough to cover a session's browsing without holding a screenful of colours. */
+ private const val SEED_CACHE_ENTRIES = 128
+ 
+-private const val PALETTE_PX = 128
+-
+ /** Short: this is a surface settling into its colour, not an effect in itself. */
+ private const val TINT_FADE_MS = 260
+ 
+diff --git a/sharedUi/src/jvmTest/kotlin/com/music/bitchord/ui/player/SingleFlightCacheTest.kt b/sharedUi/src/jvmTest/kotlin/com/music/bitchord/ui/player/SingleFlightCacheTest.kt
+new file mode 100644
+index 0000000..b7c0097
+--- /dev/null
++++ b/sharedUi/src/jvmTest/kotlin/com/music/bitchord/ui/player/SingleFlightCacheTest.kt
+@@ -0,0 +1,76 @@
++package com.music.bitchord.ui.player
++
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.CoroutineStart
++import kotlinx.coroutines.async
++import kotlinx.coroutines.cancelAndJoin
++import kotlinx.coroutines.runBlocking
++import kotlinx.coroutines.yield
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertNull
++
++class SingleFlightCacheTest {
++    @Test
++    fun concurrentCallersShareOneLoad() = runBlocking {
++        val cache = SingleFlightCache<String, String>(4)
++        val gate = CompletableDeferred<Unit>()
++        var loads = 0
++        suspend fun read() = cache.get("a") { loads++; gate.await(); "A" }
++        val first = async { read() }
++        val second = async { read() }
++        yield()
++        gate.complete(Unit)
++        assertEquals("A", first.await())
++        assertEquals("A", second.await())
++        assertEquals(1, loads)
++    }
++
++    @Test
++    fun cancelledLoadIsTakenOverByTheWaiter() = runBlocking {
++        val cache = SingleFlightCache<String, String>(4)
++        val first = async { cache.get("a") { CompletableDeferred<String>().await() } }
++        val second = async { cache.get("a") { "A" } }
++        yield()
++        first.cancelAndJoin()
++        assertEquals("A", second.await())
++    }
++
++    @Test
++    fun failureIsNotKept() = runBlocking {
++        val cache = SingleFlightCache<String, String>(4)
++        assertNull(cache.get("a") { null })
++        assertEquals("A", cache.get("a") { "A" })
++    }
++
++    @Test
++    fun keysStaySeparateAndTheOldestIsDropped() = runBlocking {
++        val cache = SingleFlightCache<String, String>(2)
++        cache.get("a") { "A" }
++        cache.get("b") { "B" }
++        cache.get("c") { "C" }
++        assertEquals("B", cache.get("b") { "again" })
++        assertEquals("again", cache.get("a") { "again" })
++    }
++
++    @Test
++    fun lateCallerSharesRetryAfterCancellation() = runBlocking {
++        val cache = SingleFlightCache<String, String>(4)
++        val gate = CompletableDeferred<Unit>()
++        var loads = 0
++        suspend fun read() = cache.get("a") {
++            loads++
++            gate.await()
++            "A"
++        }
++        val first = async(start = CoroutineStart.UNDISPATCHED) { read() }
++        val waiter = async(start = CoroutineStart.UNDISPATCHED) { read() }
++        first.cancelAndJoin()
++        yield()
++        val third = async(start = CoroutineStart.UNDISPATCHED) { read() }
++        gate.complete(Unit)
++        assertEquals("A", waiter.await())
++        assertEquals("A", third.await())
++        assertEquals(2, loads, "One cancelled attempt plus one shared replacement")
++    }
++}
